@@ -1,134 +1,22 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/theme/theme.dart';
-import 'package:habitik/shared/widgets/icons/game_icons.dart';
 import 'package:habitik/shared/widgets/effects/effects.dart';
-import '../../../../../core/services/session_service.dart';
-import '../../../../../core/services/api_client.dart';
-import '../../../../../core/services/badge_service.dart';
+import '../../../services/challenge_sync_service.dart';
+import '../../../widgets/challenge_sync_card.dart';
 import '../game/eco_puzzle_game.dart';
 import '../game/models/eco_puzzle_state.dart';
 
 /// Modal de victoria rediseñado estilo videojuego casual (Habitik).
 /// Incluye sistema de 3 Estrellas ⭐⭐⭐ según el desempeño, partículas de confetti,
 /// desglose de recompensas en cofre dorado y botones de continuar / reintentar.
-class VictoryOverlay extends StatefulWidget {
+class VictoryOverlay extends StatelessWidget {
   final EcoPuzzleGame game;
 
   const VictoryOverlay({super.key, required this.game});
 
-  @override
-  State<VictoryOverlay> createState() => _VictoryOverlayState();
-}
-
-class _VictoryOverlayState extends State<VictoryOverlay> {
-  bool isSubmitting = false;
-  int? xpGanada;
-  int? monedasGanadas;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.game.gameStateNotifier.addListener(_onStateChange);
-    if (widget.game.gameState == EcoPuzzleState.success) {
-      _submitResult();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.game.gameStateNotifier.removeListener(_onStateChange);
-    super.dispose();
-  }
-
-  void _onStateChange() {
-    if (widget.game.gameState == EcoPuzzleState.success &&
-        !isSubmitting &&
-        xpGanada == null) {
-      _submitResult();
-    }
-  }
-
-  Future<void> _submitResult() async {
-    setState(() => isSubmitting = true);
-    final user = SessionService().currentUser;
-    try {
-      if (user == null) {
-        setState(() {
-          xpGanada = 150;
-          monedasGanadas = 2;
-        });
-        return;
-      }
-
-      final response = await ApiClient().post('/eco/completar', {
-        'errores': widget.game.errors,
-        'tiempo_segundos': (59.0 - widget.game.timeLeft).ceil(),
-      });
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final body = jsonDecode(response.body);
-        if (body is Map<String, dynamic>) {
-          if (body['badge_unlocked'] == true ||
-              (body['data'] is Map && (body['data'] as Map)['badge_unlocked'] == true)) {
-            widget.game.unlockedBadge = BadgeService.detectarBadgeDesbloqueado(body);
-          }
-        }
-        if (body['ok'] == true &&
-            body['data'] != null &&
-            body['data']['recompensas'] != null) {
-          final recompensas = body['data']['recompensas'];
-          setState(() {
-            xpGanada = recompensas['xp_ganado'];
-            monedasGanadas = recompensas['monedas_ganadas'];
-          });
-
-          await SessionService().updateRewardsAndXp(
-            xp: recompensas['xp_total'] ?? user.xp,
-            monedas: recompensas['monedas_total'] ?? user.monedas,
-            nivel: recompensas['nivel_actual'] ?? user.nivel,
-          );
-        } else {
-          setState(() {
-            xpGanada = 150;
-            monedasGanadas = 2;
-          });
-          await SessionService().updateRewardsAndXp(
-            xp: user.xp + 150,
-            monedas: user.monedas + 2,
-          );
-        }
-      } else {
-        setState(() {
-          xpGanada = 150;
-          monedasGanadas = 2;
-        });
-        await SessionService().updateRewardsAndXp(
-          xp: user.xp + 150,
-          monedas: user.monedas + 2,
-        );
-      }
-    } catch (e) {
-      debugPrint('Info EcoPuzzle: $e');
-      setState(() {
-        xpGanada = 150;
-        monedasGanadas = 2;
-      });
-      await SessionService().updateRewardsAndXp(
-        xp: (user?.xp ?? 0) + 150,
-        monedas: (user?.monedas ?? 0) + 2,
-      );
-    } finally {
-      if (mounted) {
-        setState(() => isSubmitting = false);
-      }
-    }
-  }
-
-  int _calculateStars() {
-    final errors = widget.game.errors;
+  int _calculateStars(int errors) {
     if (errors == 0) return 3;
     if (errors <= 2) return 2;
     return 1;
@@ -136,16 +24,16 @@ class _VictoryOverlayState extends State<VictoryOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<EcoPuzzleState>(
-      valueListenable: widget.game.gameStateNotifier,
-      builder: (context, state, child) {
-        if (widget.game.gameState != EcoPuzzleState.success) {
-          return const SizedBox.shrink();
-        }
+    final submission = game.submission;
+    if (game.gameState != EcoPuzzleState.success || submission == null) {
+      return const SizedBox.shrink();
+    }
 
-        final timeTaken = (59.0 - widget.game.timeLeft).ceil();
-        final timeStr = "${timeTaken}s";
-        final stars = _calculateStars();
+    return ValueListenableBuilder<ChallengeSyncResult>(
+      valueListenable: submission.result,
+      builder: (context, result, child) {
+        final timeStr = "${submission.timeSeconds}s";
+        final stars = _calculateStars(submission.errors);
 
         return Stack(
           alignment: Alignment.center,
@@ -312,7 +200,7 @@ class _VictoryOverlayState extends State<VictoryOverlay> {
                                 Expanded(
                                   child: _buildStatCard(
                                     "ERRORES",
-                                    "${widget.game.errors}/3",
+                                    "${submission.errors}/3",
                                     Icons.favorite_rounded,
                                     const Color(0xFFEF4444),
                                     const Color(0xFFFEF2F2),
@@ -327,141 +215,68 @@ class _VictoryOverlayState extends State<VictoryOverlay> {
 
                         const SizedBox(height: 18),
 
-                        // ── 4. Cofre de Recompensas Dorado ──
-                        if (isSubmitting)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 18),
-                            child: CircularProgressIndicator(
-                              color: Color(0xFF10B981),
-                            ),
-                          )
-                        else if (xpGanada != null) ...[
-                          Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
+                        // ── 4. Estado de Sincronización Resiliente ──
+                        ChallengeSyncCard(
+                          syncResult: result,
+                          isSubmitting: result.isSubmitting,
+                          onRetry: submission.retry,
+                          onSafeExit: game.closeGame,
+                          onExitWithoutSaving: game.closeGame,
+                          uncertainMessage:
+                              'No se pudo verificar el registro ni las recompensas de esta partida. '
+                              'Puedes consultar tus saldos en el servidor.',
+                        ),
+
+                        // ── 5. Botón Gigante "¡RECLAMAR RECOMPENSA!" (Solo con confirmación oficial) ──
+                        if (result.isConfirmed) ...[
+                          const SizedBox(height: 20),
+                          GestureDetector(
+                            onTap: () {
+                              game.completeChallenge();
+                            },
+                            child: Container(
+                              width: double.infinity,
+                              height: 56,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF059669), Color(0xFF10B981)],
                                 ),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFFFFBEB),
-                                      Color(0xFFFEF3C7),
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: [
+                                  BoxShadow(
                                     color: const Color(
-                                      0xFFF59E0B,
-                                    ).withValues(alpha: 0.35),
-                                    width: 1.5,
+                                      0xFF10B981,
+                                    ).withValues(alpha: 0.4),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 8),
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(
-                                        0xFFF59E0B,
-                                      ).withValues(alpha: 0.12),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      "RECOMPENSAS OBTENIDAS",
-                                      style: GoogleFonts.outfit(
-                                        color: const Color(0xFFB45309),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 1.2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        const GameStarIcon(size: 20),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          "+$xpGanada XP",
-                                          style: GoogleFonts.outfit(
-                                            color: const Color(0xFF047857),
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w900,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 20),
-                                        const GameCoinIcon(size: 20),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          "+$monedasGanadas Monedas",
-                                          style: GoogleFonts.outfit(
-                                            color: const Color(0xFFB45309),
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w900,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              )
-                              .animate()
-                              .fadeIn(delay: 400.ms)
-                              .scale(begin: const Offset(0.95, 0.95)),
-                        ],
-
-                        const SizedBox(height: 22),
-
-                        // ── 5. Botón Gigante "¡CONTINUAR!" con Relieve ──
-                        GestureDetector(
-                          onTap: () {
-                            widget.game.completeChallenge();
-                          },
-                          child: Container(
-                            width: double.infinity,
-                            height: 56,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF059669), Color(0xFF10B981)],
+                                  const BoxShadow(
+                                    color: Color(0xFF047857),
+                                    blurRadius: 0,
+                                    offset: Offset(0, 4), // Relieve 3D botón
+                                  ),
+                                ],
                               ),
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(
-                                    0xFF10B981,
-                                  ).withValues(alpha: 0.4),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 8),
+                              child: Text(
+                                "¡RECLAMAR RECOMPENSA! ✨",
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
                                 ),
-                                const BoxShadow(
-                                  color: Color(0xFF047857),
-                                  blurRadius: 0,
-                                  offset: Offset(0, 4), // Relieve 3D botón
-                                ),
-                              ],
-                            ),
-                            child: Text(
-                              "¡RECLAMAR RECOMPENSA! ✨",
-                              style: GoogleFonts.outfit(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.8,
                               ),
                             ),
                           ),
-                        ),
+                        ],
 
                         const SizedBox(height: 12),
 
                         // Botón secundario para Reintentar (por si quiere 3 estrellas)
                         TextButton(
                           onPressed: () {
-                            widget.game.retry();
+                            game.retry();
                           },
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

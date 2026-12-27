@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import 'package:habitik/core/services/api_client.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +41,20 @@ class MockImagePicker extends ImagePicker {
   }
 }
 
+class _OfflineBillApi implements ApiClient {
+  @override
+  Future<http.Response> get(String path, {bool isRetry = false, String? token}) async =>
+      http.Response('[]', 200);
+
+  @override
+  Future<http.Response> post(String path, Map<String, dynamic> body, {
+    String? token, bool isRetry = false, bool allowAutoRetry = false,
+  }) async => throw NetworkConnectionException('offline', isDefinitelyNotSent: true);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -50,8 +66,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     mockPicker = MockImagePicker();
     ocrService = BillOcrService();
-    billService = BillService();
-    await billService.clearAll();
+    await SessionService().init();
 
     final user = UserProfile(
       id: 'jefe_01',
@@ -64,6 +79,13 @@ void main() {
     await SessionService().saveSession(token: 'mock_jwt_token', profile: user);
     await SessionService().setOnboardingRole('jefe');
     await SessionService().setOnboardingCompleted(false);
+    billService = BillService.testing(_OfflineBillApi());
+    final backend = ApiClient.baseUrl;
+    ApiClient.setBaseUrl('http://127.0.0.1:1');
+    addTearDown(() {
+      billService.dispose();
+      ApiClient.setBaseUrl(backend);
+    });
   });
 
   tearDown(() {
@@ -258,6 +280,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
 
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       final registeredBills = billService.billsNotifier.value;
       expect(registeredBills.isNotEmpty, true);
       final initialBill = registeredBills.first;

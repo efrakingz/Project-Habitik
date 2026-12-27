@@ -5,7 +5,7 @@ import 'package:habitik/core/theme/theme.dart';
 import 'package:habitik/core/services/audio_service.dart';
 
 /// Modal de confirmación estilizado estilo videojuego casual (Habitik 3D).
-/// 
+///
 /// Reemplaza los AlertDialog genéricos y unifica diálogos como:
 /// - Salir de minijuegos perdiendo progreso
 /// - Limpiar historial o notificaciones
@@ -83,169 +83,157 @@ class HabitikConfirmDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24.0),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF16251B) : Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(
-            color: isDark
-                ? const Color(0x30FFFFFF)
-                : HabitikColors.green500.withValues(alpha: 0.25),
-            width: 2.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 25,
-              offset: const Offset(0, 10),
-            ),
-            if (!isDark)
-              BoxShadow(
-                color: HabitikColors.green100.withValues(alpha: 0.5),
-                blurRadius: 0,
-                offset: const Offset(0, 4),
-              ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Icono animado superior
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: effectiveIconBgColor,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: effectiveIconColor.withValues(alpha: 0.35),
-                  width: 2,
-                ),
-              ),
-              child: Center(
-                child: Icon(
-                  icon,
-                  color: effectiveIconColor,
-                  size: 38,
-                ),
-              ),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                  begin: const Offset(0.92, 0.92),
-                  end: const Offset(1.08, 1.08),
-                  duration: 1200.ms,
-                  curve: Curves.easeInOut,
-                ),
-            const SizedBox(height: 18),
-
-            // Título
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.outfit(
-                color: isDark ? Colors.white : HabitikColors.textDark,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Descripción
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark ? Colors.white70 : HabitikColors.textMid,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Botón Principal
-            GestureDetector(
-              onTap: () {
-                AudioService.playSFX('click.mp3');
-                if (onConfirm != null) {
-                  onConfirm!();
-                } else {
-                  Navigator.of(context).pop(true);
-                }
-              },
-              child: Container(
-                width: double.infinity,
-                height: 50,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: isDestructive
-                      ? const LinearGradient(
-                          colors: [Color(0xFFEF4444), Color(0xFFDC2626)],
-                        )
-                      : const LinearGradient(
-                          colors: [HabitikColors.green500, HabitikColors.green700],
-                        ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (isDestructive ? Colors.red : HabitikColors.green600)
-                          .withValues(alpha: 0.35),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
+      child:
+          SingleChildScrollView(
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF16251B) : Colors.white,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0x30FFFFFF)
+                          : HabitikColors.green500.withValues(alpha: 0.25),
+                      width: 2.0,
                     ),
-                  ],
-                ),
-                child: Text(
-                  confirmLabel,
-                  style: GoogleFonts.outfit(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.8,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 25,
+                        offset: const Offset(0, 10),
+                      ),
+                      if (!isDark)
+                        BoxShadow(
+                          color: HabitikColors.green100.withValues(alpha: 0.5),
+                          blurRadius: 0,
+                          offset: const Offset(0, 4),
+                        ),
+                    ],
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Icono animado superior
+                      Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: effectiveIconBgColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: effectiveIconColor.withValues(
+                                  alpha: 0.35,
+                                ),
+                                width: 2,
+                              ),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                icon,
+                                color: effectiveIconColor,
+                                size: 38,
+                              ),
+                            ),
+                          )
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .scale(
+                            begin: const Offset(0.92, 0.92),
+                            end: const Offset(1.08, 1.08),
+                            duration: 1200.ms,
+                            curve: Curves.easeInOut,
+                          ),
+                      const SizedBox(height: 18),
 
-            // Botón Secundario (Cancelar)
-            GestureDetector(
-              onTap: () {
-                AudioService.playSFX('click.mp3');
-                if (onCancel != null) {
-                  onCancel!();
-                } else {
-                  Navigator.of(context).pop(false);
-                }
-              },
-              child: Container(
-                width: double.infinity,
-                height: 46,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF223528) : Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark ? Colors.white12 : Colors.grey.shade300,
-                    width: 1.0,
+                      // Título
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.outfit(
+                          color: isDark ? Colors.white : HabitikColors.textDark,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // Descripción
+                      Text(
+                        description,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: isDark
+                              ? Colors.white70
+                              : HabitikColors.textMid,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Botón Principal
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () {
+                            AudioService.playSFX('click.mp3');
+                            if (onConfirm != null) {
+                              onConfirm!();
+                            } else {
+                              Navigator.of(context).pop(true);
+                            }
+                          },
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 50),
+                            backgroundColor: isDestructive
+                                ? const Color(0xFFB91C1C)
+                                : HabitikColors.green800,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: Text(
+                            confirmLabel,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton(
+                          onPressed: () {
+                            AudioService.playSFX('click.mp3');
+                            if (onCancel != null) {
+                              onCancel!();
+                            } else {
+                              Navigator.of(context).pop(false);
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size.square(48),
+                            backgroundColor: isDark
+                                ? const Color(0xFF223528)
+                                : Colors.grey.shade100,
+                            foregroundColor: isDark
+                                ? Colors.white70
+                                : HabitikColors.textMid,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: Text(cancelLabel, textAlign: TextAlign.center),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Text(
-                  cancelLabel,
-                  style: GoogleFonts.outfit(
-                    color: isDark ? Colors.white70 : HabitikColors.textMid,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ).animate().fadeIn(duration: 200.ms).scale(begin: const Offset(0.92, 0.92)),
+              )
+              .animate()
+              .fadeIn(duration: 200.ms)
+              .scale(begin: const Offset(0.92, 0.92)),
     );
   }
 }

@@ -281,11 +281,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _submitJefeConsumoStep() async {
+    if (_loading) return;
+    final session = SessionService();
+    final owner = session.currentUser?.id;
+    final credential = session.profileToken;
+    bool isCurrent() => session.currentUser?.id == owner &&
+        session.profileToken == credential;
     final consumo = double.tryParse(_consumoCtrl.text) ?? 0.0;
     final monto = double.tryParse(_montoCtrl.text) ?? 0.0;
     final familyName = _familyNameCtrl.text.trim();
 
-    if (consumo <= 0 || monto <= 0) {
+    if (!consumo.isFinite || !monto.isFinite || consumo <= 0 || monto.toInt() <= 0) {
       _showError('Por favor ingresa consumo y monto válidos.');
       return;
     }
@@ -305,6 +311,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       } catch (netErr) {
         debugPrint('ℹ️ [Onboarding] Backend offline al actualizar nombre de familia: $netErr');
       }
+
+      if (!mounted || !isCurrent()) return;
 
       // Registrar boleta inicial vinculada al Jefe de Familia (POST /bills y local)
       final now = DateTime.now();
@@ -328,23 +336,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         createdAt: now,
       );
 
-      try {
-        await _billService.registerBill(billRecord);
-      } catch (billError) {
-        debugPrint('ℹ️ [Onboarding] Registro local de boleta preservado ante backend offline: $billError');
+      final saved = await _billService.registerBill(billRecord);
+      if (!mounted || !isCurrent()) return;
+      if (saved.syncStatus == BillSyncStatus.confirmed) {
+        HabitikFeedback.showSuccess(context, saved.syncStatus.message);
+      } else {
+        HabitikFeedback.showInfo(context, saved.syncStatus.message, duration: const Duration(seconds: 6));
       }
 
       final user = SessionService().currentUser;
       if (user != null) {
         final updated = user.copyWith(familyName: familyName);
-        await SessionService().saveSession(token: SessionService().token ?? '', profile: updated);
+        await SessionService().saveSession(token: credential ?? '', profile: updated);
       }
 
       _next();
     } catch (e) {
-      _showError('Error al guardar el nombre del hogar: $e');
+      if (mounted && isCurrent()) {
+        _showError('No se pudo guardar la boleta inicial. Revisa los datos y la sesión.');
+      }
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 

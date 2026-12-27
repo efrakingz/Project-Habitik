@@ -3,6 +3,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:habitik/data/models/achievement.dart';
 
+import '../../../services/challenge_sync_service.dart';
 import 'models/eco_puzzle_state.dart';
 import 'models/waste_item.dart';
 import 'components/recycle_bin.dart';
@@ -12,7 +13,10 @@ import 'components/eco_background_component.dart';
 class EcoPuzzleGame extends FlameGame with HasCollisionDetection {
   final VoidCallback? onGameClosed;
   final VoidCallback? onChallengeCompleted;
+  final ChallengeSyncService _syncService;
   AchievementItem? unlockedBadge;
+  EcoPuzzleSubmission? _submission;
+  EcoPuzzleSubmission? get submission => _submission;
 
   EcoPuzzleState _gameState = EcoPuzzleState.loading;
   final ValueNotifier<EcoPuzzleState> gameStateNotifier = ValueNotifier(EcoPuzzleState.loading);
@@ -22,6 +26,14 @@ class EcoPuzzleGame extends FlameGame with HasCollisionDetection {
     if (_gameState == newState) return;
     final oldState = _gameState;
     _gameState = newState;
+    if (newState == EcoPuzzleState.success) {
+      final submission = _syncService.createEcoPuzzleSubmission(
+        errors: errors,
+        timeSeconds: (59.0 - timeLeft).ceil(),
+      );
+      _submission = submission;
+      submission.submit();
+    }
     gameStateNotifier.value = newState;
 
     // Sincronizar automáticamente los overlays de Flame
@@ -38,7 +50,8 @@ class EcoPuzzleGame extends FlameGame with HasCollisionDetection {
   EcoPuzzleGame({
     this.onGameClosed,
     this.onChallengeCompleted,
-  });
+    ChallengeSyncService? syncService,
+  }) : _syncService = syncService ?? ChallengeSyncService();
 
   @override
   Color backgroundColor() => const Color(0xFFE8F8F5); // Fondo natural claro
@@ -61,6 +74,8 @@ class EcoPuzzleGame extends FlameGame with HasCollisionDetection {
   }
 
   void startGame() {
+    _submission = null;
+    unlockedBadge = null;
     errors = 0;
     correctlyClassified = 0;
     timeLeft = 59.0;
@@ -251,6 +266,7 @@ class EcoPuzzleGame extends FlameGame with HasCollisionDetection {
   }
 
   void completeChallenge() {
+    unlockedBadge = _submission?.result.value.unlockedBadge;
     onChallengeCompleted?.call();
     onGameClosed?.call();
   }

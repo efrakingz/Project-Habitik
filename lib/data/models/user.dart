@@ -60,6 +60,7 @@ class UserProfile {
     String? familyName,
     bool? onboardingCompleted,
     String? badgeDestacado,
+    bool clearBadgeDestacado = false,
     String? telefono,
   }) {
     return UserProfile(
@@ -77,7 +78,7 @@ class UserProfile {
       rachaDias: rachaDias ?? this.rachaDias,
       familyName: familyName ?? this.familyName,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
-      badgeDestacado: badgeDestacado ?? this.badgeDestacado,
+      badgeDestacado: clearBadgeDestacado ? null : (badgeDestacado ?? this.badgeDestacado),
       telefono: telefono ?? this.telefono,
     );
   }

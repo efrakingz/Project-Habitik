@@ -91,6 +91,7 @@ class _LoadingOverlayState extends State<LoadingOverlay> {
                               ],
                             ),
                             IconButton(
+                              tooltip: 'Cerrar Eco-Puzzle',
                               icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
                               onPressed: () => widget.game.closeGame(),
                             ),

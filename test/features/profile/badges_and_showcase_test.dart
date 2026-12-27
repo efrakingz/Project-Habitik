@@ -71,17 +71,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Encontrar las celdas que contienen Opacity de 0.4 (escala de grises)
-      final opacities = tester.widgetList<Opacity>(find.byType(Opacity));
-      final grayedOutTiles = opacities.where((w) => w.opacity == 0.4).toList();
-
-      // Exactamente 3 en escala de grises al 40% de opacidad
-      expect(grayedOutTiles.length, equals(3));
+      final dimmedIcons = find.byWidgetPredicate(
+        (widget) => widget is Opacity && widget.opacity == 0.4,
+      );
+      expect(dimmedIcons, findsNWidgets(3));
+      expect(
+        find.descendant(of: dimmedIcons, matching: find.byType(Text)),
+        findsNothing,
+      );
 
       // Exactamente 3 candados visibles para las bloqueadas
       expect(find.byIcon(Icons.lock_rounded), findsNWidgets(3));
 
-      // Las 2 desbloqueadas muestran el título normal sin Opacity 0.4
+      // Los títulos conservan contraste incluso cuando la insignia está bloqueada.
       expect(find.text('Ducha Ninja'), findsOneWidget);
       expect(find.text('Maestro del Reciclaje'), findsOneWidget);
       expect(find.text('Cerebro Verde'), findsOneWidget);
@@ -148,7 +150,7 @@ void main() {
 
       // Modal de bloqueada
       expect(find.text('Requisitos Pendientes'), findsOneWidget);
-      expect(find.textContaining('10 trivias'), findsOneWidget);
+      expect(find.text('Requisito pendiente de confirmación.'), findsOneWidget);
       expect(find.text('Entendido, ¡voy a lograrlo!'), findsOneWidget);
     });
 
@@ -250,7 +252,10 @@ void main() {
 
       // Ahora solo hay 2 medallas visibles en la grilla
       expect(find.byType(BadgeTile), findsNWidgets(2));
-      expect(find.text('Ducha Ninja'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(BadgeTile), matching: find.text('Ducha Ninja')),
+        findsOneWidget,
+      );
       expect(find.text('Maestro del Reciclaje'), findsOneWidget);
       expect(find.text('Cerebro Verde'), findsNothing);
     });
@@ -561,7 +566,7 @@ void main() {
       expect(find.text('⭐'), findsNothing);
     });
 
-    test('FamilyMember.fromJson: Extrae badge únicamente si está desbloqueado en la BD', () {
+    test('FamilyMember.fromJson: Extrae la selección explícita del listado de logros', () {
       // 1. Miembro con logro desbloqueado en la BD
       final memberWithUnlocked = FamilyMember.fromJson({
         'id': 'benja-1',
@@ -574,6 +579,7 @@ void main() {
             'codigo': 'PRIMERA_DUCHA',
             'titulo': 'Ducha Eficiente',
             'desbloqueado': true,
+            'destacado': true,
           }
         ]
       });

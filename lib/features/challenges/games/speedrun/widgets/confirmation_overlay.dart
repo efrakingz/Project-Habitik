@@ -138,7 +138,7 @@ class ConfirmationOverlay extends StatelessWidget {
 
                       // Explicación
                       Text(
-                        "Tendrás 30 segundos de preparación para entrar a la ducha. Luego el cronómetro correrá automáticamente.",
+                        "Tendrás 30 segundos de preparación para entrar a la ducha. Luego podrás finalizar entre los 4 y los 10 minutos, inclusive.",
                         textAlign: TextAlign.center,
                         style: GoogleFonts.outfit(
                           color: HabitikColors.textMid,
@@ -211,7 +211,7 @@ class ConfirmationOverlay extends StatelessWidget {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
+                              colors: [Color(0xFF0369A1), Color(0xFF075985)],
                             ),
                             borderRadius: BorderRadius.circular(18),
                             boxShadow: const [

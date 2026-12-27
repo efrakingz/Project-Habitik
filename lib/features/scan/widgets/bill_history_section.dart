@@ -53,7 +53,17 @@ class BillHistorySection extends StatelessWidget {
         const SizedBox(height: 12),
         if (bills.isEmpty)
           _EmptyBillsState(isDark: isDark)
-        else
+        else ...[
+          if (bills.any((bill) => bill.syncStatus == BillSyncStatus.uncertain))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Las boletas con confirmación incierta quedan fuera del gráfico para evitar contar dos veces un consumo.',
+                style: TextStyle(
+                  color: isDark ? Colors.white70 : HabitikColors.textMid,
+                ),
+              ),
+            ),
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -62,6 +72,7 @@ class BillHistorySection extends StatelessWidget {
             itemBuilder: (context, index) =>
                 _BillRecordCard(bill: bills[index], isDark: isDark),
           ),
+        ],
       ],
     );
   }
@@ -153,6 +164,13 @@ class _BillRecordCard extends StatelessWidget {
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     color: isDark ? Colors.white54 : HabitikColors.textLight,
+                  ),
+                ),
+                Text(
+                  bill.syncStatus.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white70 : HabitikColors.textMid,
                   ),
                 ),
               ],

@@ -90,14 +90,7 @@ class AchievementItem {
   /// Requisitos pendientes para mostrar cuando la medalla está bloqueada
   String get requisitoPendiente {
     if (requisito != null && requisito!.isNotEmpty) return requisito!;
-    final search = '$key $nombre $descripcion'.toUpperCase();
-    if (search.contains('DUCHA')) return 'Completa 5 speedruns de ducha en 5 minutos o menos.';
-    if (search.contains('RECICL') || search.contains('PUZZLE')) return 'Completa 15 partidas de Eco-Puzzle clasificando todos los residuos sin errores.';
-    if (search.contains('TRIVIA') || search.contains('MENTE') || search.contains('CEREBRO')) return 'Responde correctamente 10 trivias ambientales con puntuación perfecta.';
-    if (search.contains('RACHA') || search.contains('CONSTANCIA')) return 'Mantén una racha consecutiva de hábitos sostenibles.';
-    if (search.contains('BOLETA') || search.contains('GUARDIAN')) return 'Escanea y registra boletas de servicios demostrando ahorro mensual.';
-    if (search.contains('FAMILIAR') || search.contains('EQUIPO')) return 'Colabora activamente en retos y colectas con tu familia.';
-    return descripcion.isNotEmpty ? descripcion : 'Cumple los retos ecológicos correspondientes en la aplicación.';
+    return 'Requisito pendiente de confirmación.';
   }
 
   /// Categoría ecológica del logro para agrupación limpia e intuitiva
@@ -174,29 +167,11 @@ class AchievementItem {
     int parsedActual = rawActual is num ? rawActual.toInt() : int.tryParse('$rawActual') ?? 0;
 
     final rawMeta = json['progreso_meta'] ?? json['meta'] ?? json['objetivo'] ?? json['total_requerido'] ?? json['maximo'] ?? json['target'];
-    int parsedMeta = rawMeta is num ? rawMeta.toInt() : int.tryParse('$rawMeta') ?? 0;
+    final parsedMeta = rawMeta is num ? rawMeta.toInt() : int.tryParse('$rawMeta') ?? 0;
 
     final rawTexto = json['progreso_texto']?.toString() ?? json['texto_progreso']?.toString();
 
     final isUnlocked = json['desbloqueado'] == true;
-
-    // Inferencia de meta defensiva según requisito/descripción si el backend no la incluye
-    if (parsedMeta == 0) {
-      final search = '$rawKey $rawNombre ${json['descripcion']} ${json['requisito']}'.toUpperCase();
-      if (search.contains('3 DIAS') || search.contains('3 DÍAS') || search.contains('3 BOLETAS')) {
-        parsedMeta = 3;
-      } else if (search.contains('5 DUCHAS') || search.contains('5 RETOS') || search.contains('5 PARTIDAS') || search.contains('5 PALABRAS')) {
-        parsedMeta = 5;
-      } else if (search.contains('10 TRIVIAS') || search.contains('10 SPEEDRUNS') || search.contains('10 ')) {
-        parsedMeta = 10;
-      } else if (search.contains('14 DIAS') || search.contains('14 DÍAS')) {
-        parsedMeta = 14;
-      } else if (search.contains('20 SPEEDRUNS') || search.contains('20 ')) {
-        parsedMeta = 20;
-      } else {
-        parsedMeta = 1;
-      }
-    }
 
     if (isUnlocked && parsedActual < parsedMeta) {
       parsedActual = parsedMeta;
@@ -370,7 +345,7 @@ class AchievementItem {
     ),
   ];
 
-  /// Catálogo Oficial de las 11 Insignias del Backend y Vitrina de Trofeos
+  /// Catálogo local de referencia para la vitrina sin sincronizar.
   static List<AchievementItem> get officialCatalog => const [
     AchievementItem(
       id: 'ca5f187f-9bbb-46fc-bda1-b65f959cd4fd',

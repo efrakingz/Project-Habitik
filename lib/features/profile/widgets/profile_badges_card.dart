@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/theme/theme.dart';
-import 'package:habitik/data/models/achievement.dart';
 import 'package:habitik/data/models/user.dart';
 import 'package:habitik/core/services/badge_service.dart';
 import 'package:habitik/shared/widgets/layout/layout.dart';
@@ -29,9 +28,9 @@ class ProfileBadgesCard extends StatefulWidget {
 
 class _ProfileBadgesCardState extends State<ProfileBadgesCard> {
   final BadgeService _badgeService = BadgeService();
-  List<AchievementItem> _badges = [];
+  BadgeCatalog? _catalog;
+  int _loadRevision = 0;
   bool _isLoading = true;
-  String? _errorMessage;
 
   @override
   void initState() {
@@ -39,38 +38,38 @@ class _ProfileBadgesCardState extends State<ProfileBadgesCard> {
     _loadBadges();
   }
 
-  Future<void> _loadBadges() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final result = await _badgeService.fetchBadges(widget.user.id);
-      if (!mounted) return;
-      setState(() {
-        _badges = result.logros;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'No se pudieron cargar las medallas';
-        _isLoading = false;
-      });
+  @override
+  void didUpdateWidget(ProfileBadgesCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      _catalog = null;
+      _loadBadges();
     }
   }
 
+  Future<void> _loadBadges() async {
+    final revision = ++_loadRevision;
+    setState(() => _isLoading = true);
+    final result = await _badgeService.fetchBadges(widget.user.id);
+    if (!mounted || revision != _loadRevision) return;
+    setState(() {
+      _catalog = result;
+      _isLoading = false;
+    });
+  }
+
   void _openFullShowcase() {
+    final userId = widget.user.id;
     Navigator.push(
       context,
       FadePageRoute(
         child: TrophyShowcaseScreen(
           user: widget.user,
-          initialBadges: _badges,
+          initialData: _catalog?.source == BadgeSource.remote ? _catalog : null,
         ),
       ),
     ).then((_) {
+      if (!mounted || widget.user.id != userId) return;
       _loadBadges();
       widget.onDataChanged?.call();
     });
@@ -79,8 +78,8 @@ class _ProfileBadgesCardState extends State<ProfileBadgesCard> {
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
-    final total = _badges.length;
-    final unlocked = _badges.where((b) => b.desbloqueado).length;
+    final total = _catalog?.logros.length ?? 0;
+    final unlocked = _catalog?.logros.where((b) => b.desbloqueado).length ?? 0;
     final progress = total > 0 ? (unlocked / total) : 0.0;
 
     // Paleta visual limpia y moderna
@@ -181,9 +180,11 @@ class _ProfileBadgesCardState extends State<ProfileBadgesCard> {
                   Text(
                     _isLoading
                         ? 'Cargando medallas...'
-                        : (_errorMessage != null
-                            ? 'Toca para reintentar'
-                            : '$unlocked de $total desbloqueadas'),
+                        : switch (_catalog?.source) {
+                            BadgeSource.cache => 'Copia sin sincronizar',
+                            BadgeSource.local => 'Catálogo de referencia',
+                            _ => '$unlocked de $total desbloqueadas',
+                          },
                     style: GoogleFonts.outfit(
                       color: isDark ? HabitikColors.green300 : const Color(0xFF1E673B),
                       fontSize: 12.5,

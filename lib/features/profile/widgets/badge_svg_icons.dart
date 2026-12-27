@@ -229,7 +229,6 @@ class BadgeSvgIcons {
     final k = key.toUpperCase();
     if (k.contains('PRIMERA_DUCHA') ||
         k.contains('DUCHA_EFICIENTE') ||
-        (k.contains('DUCHA') && k.contains('I')) ||
         k.contains('🚿')) {
       return duchaEficiente;
     }
@@ -252,6 +251,7 @@ class BadgeSvgIcons {
     if (k.contains('PLATA') || (k.contains('DUCHA') && k.contains('10')) || k.contains('🥈')) {
       return duchaPlata;
     }
+    if (k.contains('HABITO_ORO')) return trophyMinimalist;
     if (k.contains('ORO') || (k.contains('DUCHA') && k.contains('20')) || k.contains('🥇')) {
       return duchaOro;
     }
@@ -274,7 +274,7 @@ class BadgeSvgIcons {
     // Default: si contiene racha llama a constancia, si contiene agua a ducha, etc.
     if (k.contains('AGUA') || k.contains('DUCHA')) return duchaEficiente;
     if (k.contains('RACHA')) return constanciaVerde;
-    return expertoReciclaje;
+    return trophyMinimalist;
   }
 
   /// Widget helper que renderiza el SVG temático escalado

@@ -71,15 +71,15 @@ void main() {
       expect(prefConsumo.prefijoEmoji, '⚡');
     });
 
-    test('5. SpeedrunGame.calculateTierRewards respeta umbral mínimo de 180s (3 min)', () {
-      // Menor a 180s: Inválido (anti-trampa)
-      final tierInvalido = SpeedrunGame.calculateTierRewards(179);
+    test('5. SpeedrunGame.calculateTierRewards respeta umbral mínimo de 240s (4 min)', () {
+      // Menor a 240s: Inválido (anti-trampa)
+      final tierInvalido = SpeedrunGame.calculateTierRewards(239);
       expect(tierInvalido['valido'], false);
       expect(tierInvalido['xp'], 0);
       expect(tierInvalido['monedas'], 0);
 
-      // 180s exactos: Válido óptimo (3-5 min)
-      final tierOptimo = SpeedrunGame.calculateTierRewards(180);
+      // 240s exactos: Válido óptimo (4-5 min)
+      final tierOptimo = SpeedrunGame.calculateTierRewards(240);
       expect(tierOptimo['valido'], true);
       expect(tierOptimo['xp'], 200);
       expect(tierOptimo['monedas'], 2);

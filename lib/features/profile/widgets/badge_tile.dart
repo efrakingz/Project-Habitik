@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/theme/theme.dart';
 import 'package:habitik/data/models/achievement.dart';
 import 'package:habitik/core/services/badge_service.dart';
+import 'package:habitik/core/services/session_service.dart';
 import 'package:habitik/shared/widgets/badges/badges.dart';
 import 'package:habitik/shared/widgets/feedback/feedback.dart';
 import 'badge_svg_icons.dart';
@@ -22,12 +23,22 @@ class BadgeTile extends StatelessWidget {
   final AchievementItem badge;
   final bool isDark;
   final VoidCallback? onBadgeUpdated;
+  final bool catalogReference;
+  final String? userId;
+  final bool actionsEnabled;
+  final BadgeService? badgeService;
+  final Future<bool> Function(String?)? onSetFeatured;
 
   const BadgeTile({
     super.key,
     required this.badge,
     required this.isDark,
     this.onBadgeUpdated,
+    this.catalogReference = false,
+    this.userId,
+    this.actionsEnabled = true,
+    this.badgeService,
+    this.onSetFeatured,
   });
 
   ({Color bg, Color border, Color text, String icon}) _getCategoryStyle(String categoria, bool isDark) {
@@ -143,7 +154,7 @@ class BadgeTile extends StatelessWidget {
         ? const Color(0xFF174330)
         : (isUnlocked ? const Color(0xFFA5DCB6) : const Color(0xFFCBD5E1));
 
-    Widget cardContent = Container(
+    final cardContent = Container(
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(16),
@@ -169,7 +180,15 @@ class BadgeTile extends StatelessWidget {
             alignment: Alignment.center,
             child: isUnlocked
                 ? BadgeSvgIcons.buildSvg(badge.key, isLocked: false, size: 34)
-                : BadgeSvgIcons.buildSvg(badge.key, isLocked: true, size: 28),
+                : isDark
+                    ? BadgeSvgIcons.buildSvg(badge.key, isLocked: true, size: 28)
+                    : Opacity(
+                        opacity: 0.4,
+                        child: ColorFiltered(
+                          colorFilter: _grayscaleFilter,
+                          child: BadgeSvgIcons.buildSvg(badge.key, isLocked: true, size: 28),
+                        ),
+                      ),
           ),
 
           const SizedBox(width: 12),
@@ -180,7 +199,9 @@ class BadgeTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Fila superior: Chip de Categoría & Nivel + Estado
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
                     // Chip de Categoría & Nivel con icono temático
                     Container(
@@ -198,38 +219,36 @@ class BadgeTile extends StatelessWidget {
                         children: [
                           Text(catStyle.icon, style: const TextStyle(fontSize: 10)),
                           const SizedBox(width: 4),
-                          Text(
+                          Flexible(child: Text(
                             '${badge.categoria} · ${badge.nivelTier}',
                             style: GoogleFonts.outfit(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               color: catStyle.text,
                             ),
-                          ),
+                          )),
                         ],
                       ),
                     ),
 
-                    const Spacer(),
-
                     // Chip / Estado a la derecha
-                    if (isUnlocked && isClaimed)
+                    if (isUnlocked && (isClaimed || !actionsEnabled || badge.id?.isNotEmpty != true))
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF10B981)),
                           const SizedBox(width: 4),
-                          Text(
+                          Flexible(child: Text(
                             'Desbloqueada',
                             style: GoogleFonts.outfit(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
                               color: isDark ? const Color(0xFF34D399) : const Color(0xFF15803D),
                             ),
-                          ),
+                          )),
                         ],
                       )
-                    else if (isUnlocked && !isClaimed)
+                    else if (isUnlocked && actionsEnabled && badge.id?.isNotEmpty == true)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
@@ -245,18 +264,18 @@ class BadgeTile extends StatelessWidget {
                           children: [
                             const Text('🎁', style: TextStyle(fontSize: 10)),
                             const SizedBox(width: 3),
-                            Text(
+                            Flexible(child: Text(
                               'Reclamar',
                               style: GoogleFonts.outfit(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
                                 color: const Color(0xFFFBBF24),
                               ),
-                            ),
+                            )),
                           ],
                         ),
                       )
-                    else
+                    else if (!catalogReference)
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -266,14 +285,14 @@ class BadgeTile extends StatelessWidget {
                             color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF64748B),
                           ),
                           const SizedBox(width: 4),
-                          Text(
+                          Flexible(child: Text(
                             'Bloqueada',
                             style: GoogleFonts.outfit(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF94A3B8),
+                              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
                             ),
-                          ),
+                          )),
                         ],
                       ),
                   ],
@@ -311,11 +330,14 @@ class BadgeTile extends StatelessWidget {
                 const SizedBox(height: 8),
 
                 // Fila de recompensa y progreso
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                if (!catalogReference) Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     // Monedas y XP
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -345,7 +367,6 @@ class BadgeTile extends StatelessWidget {
                         ),
 
                         if (badge.xp > 0) ...[
-                          const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                             decoration: BoxDecoration(
@@ -364,7 +385,6 @@ class BadgeTile extends StatelessWidget {
                         ],
 
                         if (isDestacado) ...[
-                          const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                             decoration: BoxDecoration(
@@ -377,14 +397,14 @@ class BadgeTile extends StatelessWidget {
                               children: [
                                 const Icon(Icons.star_rounded, size: 12, color: Color(0xFFD97706)),
                                 const SizedBox(width: 2),
-                                Text(
+                                Flexible(child: Text(
                                   'Destacada',
                                   style: GoogleFonts.outfit(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                     color: const Color(0xFF92400E),
                                   ),
-                                ),
+                                )),
                               ],
                             ),
                           ),
@@ -403,17 +423,6 @@ class BadgeTile extends StatelessWidget {
       ),
     );
 
-    // CA-4.2C.2-2: En modo claro legacy aplica opacidad 40% y escala de grises
-    if (!isUnlocked && !isDark) {
-      cardContent = Opacity(
-        opacity: 0.4,
-        child: ColorFiltered(
-          colorFilter: _grayscaleFilter,
-          child: cardContent,
-        ),
-      );
-    }
-
     return InkWell(
       onTap: () => _showBadgeDetailModal(context),
       borderRadius: BorderRadius.circular(16),
@@ -422,30 +431,59 @@ class BadgeTile extends StatelessWidget {
   }
 
   void _showBadgeDetailModal(BuildContext context) {
+    final session = SessionService();
+    final ownerId = session.currentUser?.id;
+    final ownerToken = session.profileToken;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => _BadgeDetailSheet(
-        badge: badge,
-        isDark: isDark,
-        onBadgeUpdated: onBadgeUpdated,
+      builder: (ctx) => ValueListenableBuilder(
+        valueListenable: session.currentUserNotifier,
+        builder: (context, user, _) {
+          if (ownerId != user?.id || ownerToken != session.profileToken) {
+            return SafeArea(
+              child: TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('La sesión cambió. Cerrar detalle'),
+              ),
+            );
+          }
+          return _BadgeDetailSheet(
+            badge: badge,
+            isDark: isDark,
+            onBadgeUpdated: onBadgeUpdated,
+            userId: userId,
+            actionsEnabled: actionsEnabled,
+            catalogReference: catalogReference,
+            badgeService: badgeService,
+            onSetFeatured: onSetFeatured,
+          );
+        },
       ),
     );
   }
 }
 
-/// Modal minimalista que muestra los detalles de una medalla (desbloqueada o bloqueada)
-/// Inspirado en la sobriedad y limpieza de create_reward_dialog.dart de Canjes.
 class _BadgeDetailSheet extends StatefulWidget {
   final AchievementItem badge;
   final bool isDark;
   final VoidCallback? onBadgeUpdated;
+  final String? userId;
+  final bool actionsEnabled;
+  final bool catalogReference;
+  final BadgeService? badgeService;
+  final Future<bool> Function(String?)? onSetFeatured;
 
   const _BadgeDetailSheet({
     required this.badge,
     required this.isDark,
     this.onBadgeUpdated,
+    this.userId,
+    required this.actionsEnabled,
+    required this.catalogReference,
+    this.badgeService,
+    this.onSetFeatured,
   });
 
   @override
@@ -455,6 +493,9 @@ class _BadgeDetailSheet extends StatefulWidget {
 class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
   late AchievementItem _badge;
   bool _isClaiming = false;
+  bool _claimUncertain = false;
+  bool _savingFeatured = false;
+  String? _actionError;
 
   @override
   void initState() {
@@ -465,12 +506,20 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
   Future<void> _handleClaim() async {
     if (_isClaiming || _badge.reclamado || _badge.id == null) return;
 
-    setState(() => _isClaiming = true);
-    final result = await BadgeService().reclamarRecompensa(_badge.id!);
+    if (_claimUncertain || widget.userId == null || !widget.actionsEnabled) return;
+    setState(() {
+      _isClaiming = true;
+      _actionError = null;
+    });
+    final result = await (widget.badgeService ?? BadgeService()).reclamarRecompensa(
+      _badge.id!, userId: widget.userId!,
+    );
     if (!mounted) return;
 
     setState(() {
       _isClaiming = false;
+      _claimUncertain = result.incierto;
+      if (!result.exito) _actionError = result.mensaje;
       if (result.exito) {
         _badge = _badge.copyWith(reclamado: true);
       }
@@ -482,24 +531,33 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
         '¡Reclamaste ${result.monedasGanadas} monedas con éxito! 🪙',
       );
       widget.onBadgeUpdated?.call();
-    } else {
-      HabitikFeedback.showError(context, result.mensaje);
     }
   }
 
   Future<void> _handleToggleDestacado() async {
-    await BadgeService().alternarBadgeDestacado(_badge);
+    final setFeatured = widget.onSetFeatured;
+    if (_savingFeatured || setFeatured == null || !widget.actionsEnabled) return;
+    setState(() {
+      _savingFeatured = true;
+      _actionError = null;
+    });
+    final selecting = !_badge.destacado;
+    final saved = await setFeatured(selecting ? _badge.key : null);
     if (!mounted) return;
     setState(() {
-      _badge = _badge.copyWith(destacado: !_badge.destacado);
+      _savingFeatured = false;
+      if (saved) {
+        _badge = _badge.copyWith(destacado: selecting);
+      } else {
+        _actionError = 'No se pudo confirmar el cambio. Se conserva la insignia anterior.';
+      }
     });
-    HabitikFeedback.showInfo(
-      context,
-      _badge.destacado
-          ? '¡Insignia destacada en tu perfil y Feed Familiar! ⭐'
-          : 'Insignia removida de tu avatar.',
-    );
-    widget.onBadgeUpdated?.call();
+    if (saved) {
+      HabitikFeedback.showInfo(
+        context,
+        selecting ? 'Insignia destacada guardada.' : 'Insignia destacada removida.',
+      );
+    }
   }
 
   @override
@@ -615,7 +673,9 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
                   ),
                 ),
                 child: Text(
-                  '🎉 ¡Desbloqueaste este logro el ${_badge.fechaFormateada}!',
+                  _badge.desbloqueadoEn?.isNotEmpty == true
+                      ? '🎉 ¡Desbloqueaste este logro el ${_badge.fechaFormateada}!'
+                      : 'Logro desbloqueado',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
                     color: isDark ? HabitikColors.green300 : const Color(0xFF166534),
@@ -624,7 +684,7 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
                   ),
                 ),
               ),
-            ] else ...[
+            ] else if (!widget.catalogReference) ...[
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
@@ -657,7 +717,9 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
 
             // Descripción o Requisito
             Text(
-              isUnlocked ? _badge.descripcion : _badge.requisitoPendiente,
+              widget.catalogReference || isUnlocked
+                  ? _badge.descripcion
+                  : _badge.requisitoPendiente,
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
                 color: isDark ? Colors.white70 : const Color(0xFF475569),
@@ -669,8 +731,9 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
             const SizedBox(height: 16),
 
             // Badges de recompensa
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            if (!widget.catalogReference) Wrap(
+              alignment: WrapAlignment.center,
+              runSpacing: 8,
               children: [
                 if (_badge.xp > 0) ...[
                   XpBadge(_badge.xp),
@@ -684,15 +747,20 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
 
             const SizedBox(height: 20),
 
+            if (_actionError case final message?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Semantics(liveRegion: true, child: Text(message, textAlign: TextAlign.center)),
+              ),
             // ── Botones de Acción (Reclamar / Destacar) ──
-            if (isUnlocked) ...[
+            if (isUnlocked && widget.actionsEnabled) ...[
               // Botón 1: Reclamar monedas (Indicación de Flujo 2 del backend)
-              if (!_badge.reclamado)
+              if (!_badge.reclamado && _badge.id?.isNotEmpty == true)
                 SizedBox(
                   width: double.infinity,
-                  height: 46,
+                  height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: _isClaiming ? null : _handleClaim,
+                    onPressed: _isClaiming || _claimUncertain || widget.userId == null ? null : _handleClaim,
                     icon: _isClaiming
                         ? const SizedBox(
                             width: 18,
@@ -715,7 +783,7 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
                     ),
                   ),
                 )
-              else
+              else if (_badge.reclamado)
                 Container(
                   width: double.infinity,
                   height: 42,
@@ -749,16 +817,18 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
               // Botón 2: Destacar insignia junto al avatar en el Feed Familiar (CA-4.2C-3)
               SizedBox(
                 width: double.infinity,
-                height: 44,
+                height: 48,
                 child: OutlinedButton.icon(
-                  onPressed: _handleToggleDestacado,
+                  onPressed: _savingFeatured || widget.onSetFeatured == null ? null : _handleToggleDestacado,
                   icon: Icon(
                     _badge.destacado ? Icons.star_rounded : Icons.star_border_rounded,
                     color: const Color(0xFFF59E0B),
                     size: 19,
                   ),
                   label: Text(
-                    _badge.destacado ? 'Insignia Destacada en Avatar' : 'Destacar en Feed y Perfil',
+                    _savingFeatured ? 'Guardando...' : _badge.destacado
+                        ? 'Remover insignia destacada'
+                        : 'Destacar en Feed y Perfil',
                     style: GoogleFonts.outfit(
                       color: isDark ? Colors.white : const Color(0xFF0F291E),
                       fontSize: 13.5,
@@ -782,7 +852,7 @@ class _BadgeDetailSheetState extends State<_BadgeDetailSheet> {
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                   label: Text(
-                    'Entendido, ¡voy a lograrlo!',
+                    isUnlocked || widget.catalogReference ? 'Cerrar' : 'Entendido, ¡voy a lograrlo!',
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,

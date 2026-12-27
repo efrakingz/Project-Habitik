@@ -259,13 +259,9 @@ class RankingCard extends StatelessWidget {
     return ValueListenableBuilder<UserProfile?>(
       valueListenable: SessionService().currentUserNotifier,
       builder: (context, currentUser, _) {
-        final isCurrentUser = currentUser != null &&
-            (currentUser.id == member.id ||
-                (member.id.isEmpty &&
-                    currentUser.nombre.toLowerCase().trim() ==
-                        member.nombre.toLowerCase().trim()));
-        final effectiveBadge = (isCurrentUser ? SessionService().badgeDestacado : null) ??
-            member.badgeDestacado;
+        final effectiveBadge = currentUser != null && currentUser.id == member.id
+            ? currentUser.badgeDestacado
+            : member.badgeDestacado;
         final hasBadge = effectiveBadge != null && effectiveBadge.trim().isNotEmpty;
 
         return Container(

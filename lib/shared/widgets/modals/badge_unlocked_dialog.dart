@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/theme/theme.dart';
+import 'package:habitik/core/services/api_client.dart';
+import 'package:habitik/core/services/session_service.dart';
 import 'package:habitik/data/models/achievement.dart';
 import 'package:habitik/shared/widgets/badges/badges.dart';
 import 'package:habitik/shared/widgets/effects/celebration_confetti.dart';
@@ -22,12 +24,21 @@ class BadgeUnlockedDialog extends StatefulWidget {
     this.onDismiss,
   });
 
+  static final _shown = <({String server, String user, String badge})>{};
+
   /// Muestra el diálogo modal asegurando la vibración háptica y confeti
   static Future<void> show(
     BuildContext context, {
     required AchievementItem badge,
     VoidCallback? onDismiss,
   }) async {
+    if (!context.mounted || !badge.desbloqueado ||
+        badge.key.trim().isEmpty || badge.nombre.trim().isEmpty) {
+      return;
+    }
+    final user = SessionService().currentUser?.id ?? '';
+    if (!_shown.add((server: ApiClient.baseUrl, user: user, badge: badge.key))) return;
+
     // Vibración háptica requerida por CA-4.2C.2-3 (disparo inmediato)
     try {
       HapticFeedback.heavyImpact();
@@ -53,6 +64,7 @@ class _BadgeUnlockedDialogState extends State<BadgeUnlockedDialog> {
     super.initState();
     // Refuerzo háptico tras medio segundo para simular impacto de logro
     Future.delayed(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
       try {
         HapticFeedback.vibrate();
       } catch (_) {}

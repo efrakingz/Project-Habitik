@@ -16,6 +16,25 @@ class SessionService {
   SharedPreferences? _prefs;
   final ValueNotifier<UserProfile?> currentUserNotifier = ValueNotifier<UserProfile?>(null);
 
+  // Credential published together with the active profile.
+  String? _profileToken;
+  String? get profileToken => _profileToken;
+
+  // La identidad cambia al volver a autenticarse, incluso con el mismo JWT.
+  Object _sessionIdentity = Object();
+  Object get sessionIdentity => _sessionIdentity;
+
+  void _invalidateSessionIdentity() {
+    _sessionIdentity = Object();
+    _profileToken = null;
+  }
+
+  void _publishSession(UserProfile? profile, String? token) {
+    _sessionIdentity = Object();
+    _profileToken = token;
+    currentUserNotifier.value = profile;
+  }
+
   String? get token => _prefs?.getString('token_jwt');
   UserProfile? get currentUser => currentUserNotifier.value;
 
@@ -30,6 +49,7 @@ class SessionService {
     required String token,
     required UserProfile profile,
   }) async {
+    _invalidateSessionIdentity();
     UserProfile enriched = profile;
     // Si el perfil trae familyName, guardarlo en caché por familyId
     if (profile.familyName != null && profile.familyName!.isNotEmpty && profile.familyId != null) {
@@ -45,7 +65,7 @@ class SessionService {
 
     await _prefs?.setString('token_jwt', token);
     await _prefs?.setString('user_profile', jsonEncode(enriched.toJson()));
-    currentUserNotifier.value = enriched;
+    _publishSession(enriched, token);
 
     // Conectar a la sala familiar de notificaciones en tiempo real y persistir en background de forma asíncrona
     if (enriched.familyId != null && enriched.familyId!.isNotEmpty) {
@@ -127,6 +147,7 @@ class SessionService {
 
   /// Carga la sesión desde la memoria local con renovación preventiva.
   Future<void> loadSession() async {
+    _invalidateSessionIdentity();
     final tokenStr = _prefs?.getString('token_jwt');
     final profileStr = _prefs?.getString('user_profile');
 
@@ -150,10 +171,10 @@ class SessionService {
           final refreshed = await silentRelogin();
           if (!refreshed) {
             // Si no hay red, mantener el perfil para modo offline sin desloguear
-            currentUserNotifier.value = p;
+            _publishSession(p, tokenStr);
           }
         } else {
-          currentUserNotifier.value = p;
+          _publishSession(p, tokenStr);
         }
 
         // Conectar a la sala familiar si existe sesión válida
@@ -177,21 +198,21 @@ class SessionService {
         }
       }
     } else {
-      currentUserNotifier.value = null;
+      _publishSession(null, null);
     }
   }
 
   /// Elimina los datos de sesión activa preservando preferencias de hardware
   Future<void> clearSession() async {
+    _publishSession(null, null);
     SocketService.disconnect();
-    await BackgroundServiceManager.detenerServicio();
-    await _prefs?.remove('token_jwt');
-    await _prefs?.remove('user_profile');
-    await _prefs?.remove('temp_email');
-    await _prefs?.remove('temp_pwd');
-    await _prefs?.remove('bg_family_id');
-    await _prefs?.remove('bg_user_id');
-    currentUserNotifier.value = null;
+    await Future.wait([
+      if (_prefs case final prefs?) ...[
+        for (final key in ['token_jwt', 'user_profile', 'temp_email', 'temp_pwd', 'bg_family_id', 'bg_user_id'])
+          prefs.remove(key),
+      ],
+      BackgroundServiceManager.detenerServicio(),
+    ]);
   }
 
   /// Retorna verdadero si hay una sesión activa en memoria
@@ -254,7 +275,9 @@ class SessionService {
     int? monedas,
     int? nivel,
     int? rachaDias,
+    Object? forSession,
   }) async {
+    if (forSession != null && !identical(forSession, _sessionIdentity)) return;
     final current = currentUser;
     if (current == null) return;
     final updated = current.copyWith(
@@ -264,6 +287,7 @@ class SessionService {
       rachaDias: rachaDias ?? current.rachaDias,
     );
     await _prefs?.setString('user_profile', jsonEncode(updated.toJson()));
+    if (forSession != null && !identical(forSession, _sessionIdentity)) return;
     currentUserNotifier.value = updated;
   }
 

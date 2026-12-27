@@ -1,147 +1,316 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../data/models/bill_record.dart';
 import 'api_client.dart';
+import 'session_service.dart';
 
-/// Servicio Singleton para el registro, consulta y auditoría histórica de boletas (HU 3.2).
-/// Conecta con `POST /bills` y `GET /bills`, manteniendo persistencia local
-/// tolerante a desconexión y sincronización reactiva vía ValueNotifier.
 class BillService {
-  static final BillService _instance = BillService._internal();
+  static final BillService _instance = BillService._(ApiClient());
   factory BillService() => _instance;
-  BillService._internal();
 
-  static const String _storageKey = 'habitik_bills_history';
+  @visibleForTesting
+  BillService.testing(ApiClient apiClient) : this._(apiClient);
 
-  final ApiClient _apiClient = ApiClient();
-  final List<BillRecord> _bills = [];
-  bool _initialized = false;
+  BillService._(this._apiClient) {
+    _session.currentUserNotifier.addListener(_onSessionChanged);
+  }
 
-  /// Notificador reactivo para que la UI se actualice automáticamente
-  final ValueNotifier<List<BillRecord>> billsNotifier =
-      ValueNotifier<List<BillRecord>>([]);
+  final ApiClient _apiClient;
+  final _session = SessionService();
+  final billsNotifier = ValueNotifier<List<BillRecord>>(const []);
+  List<BillRecord> get bills => billsNotifier.value;
 
-  List<BillRecord> get bills => List.unmodifiable(_bills);
+  String? _visibleKey;
+  int _sessionVersion = 0;
+  int _nextId = 0;
+  Future<void>? _storageQueue;
 
-  /// Inicializa el servicio cargando el historial desde caché local
+  // The legacy key has no verified owner and is deliberately never opened.
+  String? get _accountKey {
+    final id = _session.currentUser?.id;
+    if (id == null || id.trim().isEmpty) return null;
+    final server = ApiClient.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    return 'habitik_bills_history_v2_${base64Url.encode(utf8.encode(jsonEncode([server, id])))}';
+  }
+
+  void _onSessionChanged() {
+    final key = _accountKey;
+    if (key == _visibleKey) return;
+    _visibleKey = key;
+    _sessionVersion++;
+    billsNotifier.value = const [];
+    if (key != null) unawaited(loadBills());
+  }
+
   Future<void> init() async {
-    if (_initialized) return;
-    _initialized = true;
     await loadBills();
   }
 
-  /// Carga el historial de boletas locales y sincroniza con el backend
-  Future<List<BillRecord>> loadBills() async {
-    // 1. Cargar desde SharedPreferences
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedJson = prefs.getString(_storageKey);
-      if (savedJson != null && savedJson.isNotEmpty) {
-        final decoded = jsonDecode(savedJson);
-        if (decoded is List) {
-          _bills.clear();
-          for (final item in decoded) {
-            if (item is Map<String, dynamic>) {
-              _bills.add(BillRecord.fromJson(item));
-            }
-          }
-          billsNotifier.value = List.unmodifiable(_bills);
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [BillService] Error cargando boletas locales: $e');
+  bool _isCurrent(String key, int version, String? token) =>
+      _accountKey == key &&
+      _sessionVersion == version &&
+      _session.profileToken == token;
+
+  Future<T> _withStorage<T>(Future<T> Function() action) {
+    final previous = _storageQueue;
+    final operation = previous == null
+        ? Future<T>.microtask(action)
+        : previous.then((_) => action());
+    late final Future<void> tail;
+    void release() {
+      if (identical(_storageQueue, tail)) _storageQueue = null;
     }
 
-    // 2. Intentar refrescar desde el backend si está disponible (timeout no bloqueante)
-    try {
-      final response = await _apiClient
-          .get('/bills')
-          .timeout(const Duration(seconds: 3));
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic body = jsonDecode(response.body);
-        final list = (body is List)
-            ? body
-            : (body is Map && body['data'] is List ? body['data'] as List : null);
-
-        if (list != null) {
-          for (final item in list) {
-            if (item is Map<String, dynamic>) {
-              final remote = BillRecord.fromJson(item);
-              if (!_bills.any((b) => b.id == remote.id)) {
-                _bills.add(remote);
-              }
-            }
-          }
-          await _persistLocal();
-          billsNotifier.value = List.unmodifiable(_bills);
-        }
-      }
-    } catch (e) {
-      // Backend no disponible o offline: se mantiene el historial local sin romper la UX
-      debugPrint('ℹ️ [BillService] Backend offline o sin endpoint /bills, usando historial local');
-    }
-
-    return List.unmodifiable(_bills);
+    tail = operation.then<void>(
+      (_) => release(),
+      onError: (Object _, StackTrace _) => release(),
+    );
+    _storageQueue = tail;
+    return operation;
   }
 
-  /// Registra una nueva boleta auditada con respaldo documental temporal vinculado
-  Future<BillRecord> registerBill(BillRecord bill) async {
-    final recordToSave = bill.id.isEmpty
-        ? bill.copyWith(id: 'bill_${DateTime.now().millisecondsSinceEpoch}')
-        : bill;
+  List<BillRecord> _read(SharedPreferences prefs, String key) {
+    final saved = prefs.getString(key);
+    if (saved == null) return [];
+    final entries = jsonDecode(saved) as List<dynamic>;
+    return entries
+        .map((entry) => BillRecord.fromJson(entry as Map<String, dynamic>))
+        .toList();
+  }
 
-    // 1. Guardar de inmediato en memoria y caché local (auditoría persistente)
-    _bills.insert(0, recordToSave);
-    billsNotifier.value = List.unmodifiable(_bills);
-    await _persistLocal();
-    debugPrint('📄 [BillService] Boleta registrada localmente: ${recordToSave.id} (${recordToSave.tipoServicio})');
-
-    // 2. Transmitir datos estructurados al backend (POST /bills)
+  Future<void> _write(
+    SharedPreferences prefs,
+    String key,
+    List<BillRecord> records,
+  ) async {
     try {
-      final response = await _apiClient.post(
-        '/bills',
-        recordToSave.toBackendPayload(),
+      final saved = await prefs.setString(
+        key,
+        jsonEncode(records.map((bill) => bill.toJson()).toList()),
       );
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final body = jsonDecode(response.body);
-        if (body is Map<String, dynamic>) {
-          final remoteRecord = BillRecord.fromJson(body);
-          final index = _bills.indexWhere((item) => item.id == recordToSave.id);
-          if (index >= 0) {
-            _bills[index] = remoteRecord;
-            billsNotifier.value = List.unmodifiable(_bills);
-            await _persistLocal();
-          }
-        }
-        debugPrint('✅ [BillService] Boleta sincronizada exitosamente con el backend');
-      } else {
-        debugPrint('⚠️ [BillService] Servidor respondió con código ${response.statusCode}, guardada en caché');
+      if (!saved) {
+        throw StateError('No se pudo guardar la boleta en este dispositivo.');
       }
-    } catch (e) {
-      debugPrint('⚠️ [BillService] Error de red al enviar a /bills: $e. Registro preservado en dispositivo.');
+    } catch (_) {
+      // SharedPreferences updates its in-memory cache before the disk write.
+      await prefs.reload();
+      rethrow;
     }
-
-    return recordToSave;
+    _publish(key, records);
   }
 
-  /// Guarda en SharedPreferences
-  Future<void> _persistLocal() async {
+  void _publish(String key, List<BillRecord> records) {
+    if (key == _accountKey && key == _visibleKey) {
+      billsNotifier.value = List.unmodifiable(records);
+    }
+  }
+
+  Future<List<BillRecord>> loadBills() async {
+    final key = _accountKey;
+    if (key == null) return const [];
+    if (_visibleKey != key) {
+      _visibleKey = key;
+      _sessionVersion++;
+      billsNotifier.value = const [];
+    }
+    final version = _sessionVersion;
+    final token = _session.profileToken;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final listMap = _bills.map((b) => b.toJson()).toList();
-      await prefs.setString(_storageKey, jsonEncode(listMap));
-    } catch (e) {
-      debugPrint('⚠️ [BillService] Error persistiendo historial local: $e');
+      await _withStorage(() async {
+        if (_isCurrent(key, version, token)) _publish(key, _read(prefs, key));
+      });
+      if (!_isCurrent(key, version, token)) return const [];
+      if (token == null || token.isEmpty) return bills;
+
+      final response = await _apiClient
+          .get('/bills', isRetry: true, token: token)
+          .timeout(const Duration(seconds: 3));
+      if (response.statusCode < 200 || response.statusCode >= 300) return bills;
+      final body = jsonDecode(response.body);
+      final remote = body is Map ? body['data'] : body;
+      if (remote is List) {
+        await _withStorage(() async {
+          if (!_isCurrent(key, version, token)) return;
+          final records = _read(prefs, key);
+          final knownIds = records
+              .map((r) => r.serverId)
+              .whereType<String>()
+              .toSet();
+          var changed = false;
+          for (final item in remote.whereType<Map<String, dynamic>>()) {
+            final id = _serverId(item);
+            if (id == null || !knownIds.add(id)) continue;
+            records.add(
+              BillRecord.fromJson(item).copyWith(
+                id: 'remote:$id',
+                serverId: id,
+                syncStatus: BillSyncStatus.confirmed,
+              ),
+            );
+            changed = true;
+          }
+          if (changed) await _write(prefs, key, records);
+        });
+      }
+    } catch (_) {
+      // A failed refresh never replaces the account's local history.
+    }
+    return _isCurrent(key, version, token) ? bills : const [];
+  }
+
+  static String? _serverId(Map<String, dynamic> body) {
+    if (body['ok'] == false ||
+        body['success'] == false ||
+        body['exito'] == false ||
+        body['error'] != null && body['error'] != false) {
+      return null;
+    }
+    final id = body['id'];
+    if (id is int && id > 0) return id.toString();
+    if (id is String && id.trim().isNotEmpty) return id.trim();
+    return null;
+  }
+
+  Future<BillRecord> registerBill(BillRecord bill) async {
+    final key = _accountKey;
+    if (key == null) throw StateError('Inicia sesión para guardar una boleta.');
+    if (_visibleKey != key) {
+      _visibleKey = key;
+      _sessionVersion++;
+      billsNotifier.value = const [];
+    }
+    final version = _sessionVersion;
+    final token = _session.profileToken;
+    if (!bill.consumo.isFinite ||
+        bill.consumo <= 0 ||
+        bill.monto <= 0 ||
+        bill.periodoHasta.isBefore(bill.periodoDesde)) {
+      throw const FormatException(
+        'Revisa el consumo, el monto y las fechas de la boleta.',
+      );
+    }
+    Map<String, dynamic>? payload;
+    try {
+      payload = bill.toBackendPayload();
+    } on ArgumentError {
+      // A provider entered in onboarding may not have a backend code.
+    }
+    final request = payload;
+    final prefs = await SharedPreferences.getInstance();
+    final record = bill.copyWith(
+      id: bill.id.isEmpty
+          ? 'bill_${DateTime.now().microsecondsSinceEpoch}_${_nextId++}'
+          : bill.id,
+      syncStatus: BillSyncStatus.local,
+    );
+    final (saved, send) = await _withStorage(() async {
+      if (!_isCurrent(key, version, token)) {
+        throw StateError('La sesión cambió antes de guardar la boleta.');
+      }
+      final records = _read(prefs, key);
+      for (final existing in records) {
+        if (existing.id == record.id) return (existing, false);
+        if (request != null &&
+            existing.syncStatus == BillSyncStatus.uncertain &&
+            _sameRequest(existing, request)) {
+          return (existing, false);
+        }
+      }
+      final canSend = request != null && token != null && token.isNotEmpty;
+      // Persist uncertainty before issuing POST so a process restart cannot
+      // make an interrupted request look safe to send again.
+      final initial = canSend
+          ? record.copyWith(syncStatus: BillSyncStatus.uncertain)
+          : record;
+      records.insert(0, initial);
+      await _write(prefs, key, records);
+      return (initial, canSend);
+    });
+    if (!send) return saved;
+
+    var result = saved;
+    if (!_isCurrent(key, version, token)) {
+      result = record;
+    } else {
+      try {
+        final response = await _apiClient.post(
+          '/bills',
+          request!,
+          token: token,
+          allowAutoRetry: false,
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final body = jsonDecode(response.body);
+          if (body is Map<String, dynamic>) {
+            final id = _serverId(body);
+            if (id != null) {
+              result = record.copyWith(
+                syncStatus: BillSyncStatus.confirmed,
+                serverId: id,
+              );
+            }
+          }
+        } else if (_rejected(response.statusCode)) {
+          result = record;
+        }
+      } on NetworkConnectionException catch (error) {
+        if (error.isDefinitelyNotSent) result = record;
+      } on UnauthorizedException {
+        result = record;
+      } on ForbiddenException {
+        result = record;
+      } on GoneException {
+        result = record;
+      } on ServerException catch (error) {
+        if (_rejected(error.statusCode)) result = record;
+      } catch (_) {
+        // Timeout, unexpected HTTP errors and malformed success stay uncertain.
+      }
+    }
+    if (identical(result, saved)) return saved;
+
+    try {
+      return await _withStorage(() async {
+        final records = _read(prefs, key);
+        final index = records.indexWhere((bill) => bill.id == saved.id);
+        if (index < 0) return saved;
+        records[index] = result;
+        if (result.serverId != null) {
+          records.removeWhere((bill) => bill.id == 'remote:${result.serverId}');
+        }
+        await _write(prefs, key, records);
+        return result;
+      });
+    } catch (_) {
+      // The durable copy still says uncertain. Never invite a second POST.
+      return saved;
     }
   }
 
-  /// Limpia todo el historial local (utilizado para pruebas)
-  Future<void> clearAll() async {
-    _bills.clear();
-    billsNotifier.value = [];
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_storageKey);
+  bool _rejected(int? code) => const {400, 401, 403, 410, 422}.contains(code);
+
+  bool _sameRequest(BillRecord existing, Map<String, dynamic> request) {
+    try {
+      final previous = existing.toBackendPayload();
+      return request.entries.every(
+        (field) =>
+            field.key == 'entry_source' || previous[field.key] == field.value,
+      );
+    } on ArgumentError {
+      return false;
+    }
+  }
+
+  @visibleForTesting
+  void dispose() {
+    _session.currentUserNotifier.removeListener(_onSessionChanged);
+    _visibleKey = null;
+    _sessionVersion++;
+    billsNotifier.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,18 +7,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:habitik/core/services/bill_ocr_service.dart';
 import 'package:habitik/core/services/bill_service.dart';
 import 'package:habitik/data/models/bill_record.dart';
+import 'package:habitik/core/services/session_service.dart';
+import 'package:habitik/core/services/api_client.dart';
+import 'package:habitik/data/models/user.dart';
 import 'package:habitik/features/scan/scan_screen.dart';
 import 'package:habitik/features/scan/widgets/bill_form_view.dart';
 import 'package:habitik/features/scan/widgets/bill_consumption_chart.dart';
 import 'package:habitik/features/scan/widgets/bill_history_section.dart';
 import 'package:habitik/features/scan/widgets/scan_action_card.dart';
 
+class _OfflineBillApi implements ApiClient {
+  @override
+  Future<http.Response> get(String path, {bool isRetry = false, String? token}) async =>
+      http.Response('[]', 200);
+
+  @override
+  Future<http.Response> post(String path, Map<String, dynamic> body, {
+    String? token, bool isRetry = false, bool allowAutoRetry = false,
+  }) async => throw NetworkConnectionException('offline', isDefinitelyNotSent: true);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late BillService billService;
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    await BillService().clearAll();
+    await SessionService().init();
+    await SessionService().saveSession(
+      token: 'test-token',
+      profile: const UserProfile(id: 'scan-test', nombre: 'Prueba'),
+    );
+    billService = BillService.testing(_OfflineBillApi());
+    addTearDown(billService.dispose);
   });
 
   group('HU 3.2 - BillRecord Model & Backend Contract', () {
@@ -230,8 +256,6 @@ void main() {
     test(
       'registerBill guarda localmente y emite notificación reactiva',
       () async {
-        final billService = BillService();
-        await billService.clearAll();
 
         expect(billService.bills.length, 0);
 
@@ -359,8 +383,6 @@ void main() {
     testWidgets('muestra la evolución antes del historial de auditoría', (
       tester,
     ) async {
-      final billService = BillService();
-      await billService.clearAll();
 
       await tester.pumpWidget(
         MaterialApp(home: ScanScreen(billService: billService)),
@@ -433,8 +455,6 @@ void main() {
     testWidgets(
       'CA-1: Inmediatamente después de un escaneo fallido o incorrecto, ofrece "Editar datos"',
       (tester) async {
-        final billService = BillService();
-        await billService.clearAll();
 
         final fakePicker = _FakeImagePicker(
           _FakeXFile('boleta_ilegible_fallo.jpg'),

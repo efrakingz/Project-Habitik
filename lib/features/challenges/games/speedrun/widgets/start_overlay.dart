@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/theme/theme.dart';
 import 'package:habitik/shared/widgets/icons/game_icons.dart';
 import '../game/speedrun_game.dart';
+import '../game/models/shower_rules.dart';
 import '../game/models/speedrun_state.dart';
 
 class StartOverlay extends StatelessWidget {
@@ -48,6 +49,7 @@ class StartOverlay extends StatelessWidget {
                               ),
                             ),
                             IconButton(
+                              tooltip: 'Volver al mapa de retos',
                               icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
                               onPressed: () => game.closeGame(),
                             ),
@@ -146,14 +148,14 @@ class StartOverlay extends StatelessWidget {
                                 icon: Icons.lock_clock_rounded,
                                 iconColor: const Color(0xFF0284C7),
                                 bgColor: const Color(0xFFE0F2FE),
-                                text: "El botón para finalizar la ducha se desbloqueará a los 3 minutos.",
+                                text: "El botón para finalizar la ducha se desbloqueará a los 4 minutos.",
                               ),
                               const SizedBox(height: 8),
                               _buildInstructionCard(
                                 icon: Icons.timer_rounded,
                                 iconColor: const Color(0xFF10B981),
                                 bgColor: const Color(0xFFECFDF5),
-                                text: "¡Termina antes de los 10 minutos para superar el reto y ganar XP!",
+                                text: "Puedes finalizar hasta los 10 minutos inclusive para superar el reto y ganar XP.",
                               ),
 
                               const SizedBox(height: 18),
@@ -189,11 +191,11 @@ class StartOverlay extends StatelessWidget {
                                       ],
                                     ),
                                     const SizedBox(height: 8),
-                                    _buildTierRow("3 a 5 min (Récord Óptimo)", "+200 XP · +2 🪙", const Color(0xFFB45309)),
+                                    _buildTierRow(ShowerTier.optimal, const Color(0xFFB45309)),
                                     const SizedBox(height: 4),
-                                    _buildTierRow("5 a 8 min (Intermedio)", "+100 XP · +1 🪙", const Color(0xFFD97706)),
+                                    _buildTierRow(ShowerTier.intermediate, const Color(0xFFD97706)),
                                     const SizedBox(height: 4),
-                                    _buildTierRow("8 a 10 min (Extendido)", "+50 XP", const Color(0xFFF59E0B)),
+                                    _buildTierRow(ShowerTier.extended, const Color(0xFFF59E0B)),
                                   ],
                                 ),
                               ),
@@ -212,7 +214,7 @@ class StartOverlay extends StatelessWidget {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
-                                colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
+                                colors: [Color(0xFF0369A1), Color(0xFF075985)],
                               ),
                               borderRadius: BorderRadius.circular(20),
                               boxShadow: const [
@@ -309,12 +311,14 @@ class StartOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildTierRow(String title, String reward, Color color) {
+  Widget _buildTierRow(ShowerTier tier, Color color) {
+    final coins = tier.coins == 0 ? '' : ' · +${tier.coins} 🪙';
+    final reward = '+${tier.xp} XP$coins';
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
-          title,
+          tier.label,
           style: GoogleFonts.outfit(
             color: const Color(0xFF78350F),
             fontSize: 12,

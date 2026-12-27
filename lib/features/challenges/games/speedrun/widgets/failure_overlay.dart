@@ -23,8 +23,7 @@ class FailureOverlay extends StatelessWidget {
         final durationSeconds = (game.showerDurationSeconds % 60).floor();
         final durationStr = "${durationMinutes}m ${durationSeconds.toString().padLeft(2, '0')}s";
 
-        final bool isTooShort = game.failureReason == ShowerFailureReason.tooShort ||
-            game.showerDurationSeconds < 180.0;
+        final bool isTooShort = game.failureReason == ShowerFailureReason.tooShort;
 
         final Color primaryColor = isTooShort ? const Color(0xFFD97706) : const Color(0xFFDC2626);
         final Color cardBorderColor = isTooShort
@@ -108,7 +107,7 @@ class FailureOverlay extends StatelessWidget {
 
                           Text(
                             isTooShort
-                                ? "Tu ducha duró solo $durationStr. El reto exige al menos 3 minutos para registrarse."
+                                ? "Tu ducha duró solo $durationStr. El reto exige al menos 4 minutos para registrarse."
                                 : "Te tardaste más de 10 minutos. Cuidar el agua es un hábito diario.",
                             textAlign: TextAlign.center,
                             style: GoogleFonts.outfit(
@@ -171,7 +170,7 @@ class FailureOverlay extends StatelessWidget {
                                 const SizedBox(height: 6),
                                 Text(
                                   isTooShort
-                                      ? "Para asegurar un aseo adecuado y evitar registros falsos, la ducha requiere un mínimo de 3 minutos. ¡Inténtalo en tu próximo baño!"
+                                      ? "Para asegurar un aseo adecuado y evitar registros falsos, la ducha requiere un mínimo de 4 minutos. ¡Inténtalo en tu próximo baño!"
                                       : "Una ducha estándar gasta entre 12 y 15 litros por minuto. Acortarla a menos de 5 o 8 minutos ahorra decenas de litros en tu hogar.",
                                   textAlign: TextAlign.center,
                                   style: GoogleFonts.outfit(

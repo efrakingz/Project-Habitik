@@ -103,31 +103,49 @@ class ApiClient {
   }
 
   /// Realiza una petición GET con re-intento transparente si el token caducó
-  Future<http.Response> get(String path, {bool isRetry = false}) async {
+  Future<http.Response> get(String path, {bool isRetry = false, String? token}) async {
     final url = Uri.parse('$baseUrl$path');
     try {
       final response = await _httpClient
-          .get(url, headers: _headers())
+          .get(url, headers: _headers(token))
           .timeout(_timeout);
-      return await _processResponse(response, () => get(path, isRetry: true), isRetry);
+      return await _processResponse(
+        response,
+        () => get(path, isRetry: true, token: token),
+        isRetry,
+        scopedToken: token,
+      );
     } catch (e) {
       if (e is UnauthorizedException || e is GoneException || e is ForbiddenException || e is ServerException) rethrow;
       if (!isRetry && _canFallbackIp()) {
         _switchFallbackIp();
-        return get(path, isRetry: true);
+        return get(path, isRetry: true, token: token);
       }
       if (e is TimeoutException) throw Exception('Tiempo de espera agotado con el servidor ($baseUrl).');
       throw Exception('Error de conexión con el servidor ($baseUrl): $e');
     }
   }
 
-  /// Realiza una petición POST con re-intento transparente
+  /// Determina si un error de red ocurrió de forma demostrable antes de que los bytes
+  /// de la solicitud salieran del dispositivo (DNS falló, host inalcanzable, sin ruta).
+  static bool isDefinitelyNotSent(Object error) {
+    final str = error.toString().toLowerCase();
+    return str.contains('failed host lookup') ||
+        str.contains('no address associated with hostname') ||
+        str.contains('network is unreachable') ||
+        str.contains('no route to host') ||
+        str.contains('connection refused');
+  }
+
+  /// Realiza una petición POST con control explícito de reintentos
   Future<http.Response> post(
     String path,
     Map<String, dynamic> body, {
     String? token,
     bool isRetry = false,
+    bool allowAutoRetry = false,
   }) async {
+    final requestSession = _sessionService.sessionIdentity;
     final url = Uri.parse('$baseUrl$path');
     try {
       final response = await _httpClient
@@ -139,17 +157,30 @@ class ApiClient {
           .timeout(_timeout);
       return await _processResponse(
         response,
-        () => post(path, body, token: token, isRetry: true),
+        () => post(path, body, token: token, isRetry: true, allowAutoRetry: allowAutoRetry),
         isRetry,
+        allowAutoRetry: allowAutoRetry,
+        scopedToken: token,
+        requestSession: requestSession,
       );
     } catch (e) {
       if (e is UnauthorizedException || e is GoneException || e is ForbiddenException || e is ServerException) rethrow;
-      if (!isRetry && _canFallbackIp()) {
+      if (allowAutoRetry && !isRetry && _canFallbackIp()) {
         _switchFallbackIp();
-        return post(path, body, token: token, isRetry: true);
+        return post(path, body, token: token, isRetry: true, allowAutoRetry: allowAutoRetry);
       }
-      if (e is TimeoutException) throw Exception('Tiempo de espera agotado con el servidor ($baseUrl).');
-      throw Exception('Error de conexión con el servidor ($baseUrl): $e');
+      if (e is TimeoutException) {
+        throw NetworkTimeoutException('Tiempo de espera agotado con el servidor ($baseUrl).', uri: url);
+      }
+      final notSent = isDefinitelyNotSent(e);
+      throw NetworkConnectionException(
+        notSent
+            ? 'No se pudo establecer conexión con el servidor ($baseUrl).'
+            : 'La conexión se interrumpió al comunicar con el servidor ($baseUrl): $e',
+        originalError: e,
+        uri: url,
+        isDefinitelyNotSent: notSent,
+      );
     }
   }
 
@@ -242,8 +273,11 @@ class ApiClient {
   Future<http.Response> _processResponse(
     http.Response response,
     Future<http.Response> Function() retryAction,
-    bool isRetry,
-  ) async {
+    bool isRetry, {
+    bool allowAutoRetry = true,
+    String? scopedToken,
+    Object? requestSession,
+  }) async {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
@@ -257,15 +291,22 @@ class ApiClient {
     } catch (_) {}
 
     if (response.statusCode == 401) {
-      // Intentar re-autenticación silenciosa antes de expulsar al usuario
-      if (!isRetry) {
+      bool sessionChanged() =>
+          (requestSession != null &&
+              !identical(requestSession, _sessionService.sessionIdentity)) ||
+          (scopedToken != null && _sessionService.profileToken != scopedToken);
+
+      if (sessionChanged()) throw PreviousSessionUnauthorized(errorMsg);
+      // Intentar re-autenticación silenciosa solo si está explícitamente habilitado el auto-reintento
+      if (allowAutoRetry && !isRetry) {
         final relogged = await _sessionService.silentRelogin();
+        if (sessionChanged()) throw PreviousSessionUnauthorized(errorMsg);
         if (relogged) {
           // Reintentar la petición original con el nuevo token
           return await retryAction();
         }
       }
-      // Solo si el re-login silencioso falla, desloguear
+      // Si el auto-reintento no está permitido o falló, desloguear y lanzar excepción
       await _sessionService.clearSession();
       throw UnauthorizedException(errorMsg);
     } else if (response.statusCode == 410) {
@@ -274,8 +315,38 @@ class ApiClient {
       throw ForbiddenException(errorMsg);
     }
 
-    throw ServerException(errorMsg);
+    throw ServerException(errorMsg, statusCode: response.statusCode);
   }
+}
+
+/// Error cuando se agota el tiempo de espera (resultado incierto de red)
+class NetworkTimeoutException implements Exception {
+  final String message;
+  final Uri? uri;
+  NetworkTimeoutException(this.message, {this.uri});
+  @override
+  String toString() => message;
+}
+
+/// Error de conexión física / socket / DNS
+class NetworkConnectionException implements Exception {
+  final String message;
+  final Object? originalError;
+  final Uri? uri;
+
+  /// Verdadero si se garantiza que la solicitud no alcanzó a transmitirse al servidor
+  /// (DNS fallido, sin conexión de red local, conexión rechazada antes de handshake).
+  final bool isDefinitelyNotSent;
+
+  NetworkConnectionException(
+    this.message, {
+    this.originalError,
+    this.uri,
+    this.isDefinitelyNotSent = false,
+  });
+
+  @override
+  String toString() => message;
 }
 
 class UnauthorizedException implements Exception {
@@ -283,6 +354,11 @@ class UnauthorizedException implements Exception {
   UnauthorizedException(this.message);
   @override
   String toString() => message;
+}
+
+/// El servidor rechazó una solicitud de una sesión que ya terminó.
+class PreviousSessionUnauthorized extends UnauthorizedException {
+  PreviousSessionUnauthorized(super.message);
 }
 
 class GoneException implements Exception {
@@ -304,7 +380,8 @@ class ForbiddenException implements Exception {
 /// "Error de conexión con el servidor".
 class ServerException implements Exception {
   final String message;
-  ServerException(this.message);
+  final int? statusCode;
+  ServerException(this.message, {this.statusCode});
   @override
   String toString() => message;
 }

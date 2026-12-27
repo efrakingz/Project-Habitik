@@ -47,6 +47,7 @@ class StartOverlay extends StatelessWidget {
                               ),
                             ),
                             IconButton(
+                              tooltip: 'Volver al mapa de retos',
                               icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
                               onPressed: () => game.closeGame(),
                             ),
@@ -222,7 +223,7 @@ class StartOverlay extends StatelessWidget {
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
-                                      colors: [Color(0xFF059669), Color(0xFF10B981)],
+                                      colors: [Color(0xFF047857), Color(0xFF065F46)],
                                     ),
                                     borderRadius: BorderRadius.circular(20),
                                     boxShadow: [

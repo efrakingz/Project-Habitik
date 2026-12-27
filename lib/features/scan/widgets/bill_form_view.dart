@@ -368,6 +368,9 @@ class _BillFormViewState extends State<BillFormView> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               key: const Key('bill_provider_dropdown'),
+              isExpanded: true,
+              isDense: false,
+              itemHeight: null,
               initialValue: _currentProviderList().contains(_proveedor)
                   ? _proveedor
                   : _currentProviderList().first,
@@ -469,7 +472,7 @@ class _BillFormViewState extends State<BillFormView> {
                   return 'Ingresa el valor de consumo.';
                 }
                 final numVal = double.tryParse(val.trim());
-                if (numVal == null || numVal <= 0) {
+                if (numVal == null || !numVal.isFinite || numVal <= 0) {
                   return 'El consumo debe ser un número positivo.';
                 }
                 return null;
@@ -550,7 +553,7 @@ class _BillFormViewState extends State<BillFormView> {
                     key: const Key('bill_confirm_button'),
                     onPressed: widget.isSubmitting ? null : _submit,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: HabitikColors.green700,
+                      backgroundColor: HabitikColors.green800,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
@@ -564,11 +567,13 @@ class _BillFormViewState extends State<BillFormView> {
                             height: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
+                              semanticsLabel: 'Registrando boleta',
                               color: Colors.white,
                             ),
                           )
                         : Text(
                             'Confirmar registro',
+                            textAlign: TextAlign.center,
                             style: GoogleFonts.outfit(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -657,41 +662,46 @@ class _ServiceTypeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark ||
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
         isDarkModeNotifier.value;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? (isDark
-                    ? HabitikColors.green800
-                    : HabitikColors.green50)
-                : (isDark
-                    ? HabitikColors.darkInputFill
-                    : HabitikColors.surface),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
               color: selected
-                  ? HabitikColors.green500
-                  : (isDark ? Colors.white12 : HabitikColors.divider),
-              width: selected ? 1.8 : 1.0,
+                  ? (isDark ? HabitikColors.green800 : HabitikColors.green50)
+                  : (isDark
+                        ? HabitikColors.darkInputFill
+                        : HabitikColors.surface),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected
+                    ? HabitikColors.green500
+                    : (isDark ? Colors.white12 : HabitikColors.divider),
+                width: selected ? 1.8 : 1.0,
+              ),
             ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: GoogleFonts.outfit(
-              fontSize: 14,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected
-                  ? (isDark ? Colors.white : HabitikColors.green900)
-                  : (isDark ? Colors.white60 : HabitikColors.textMid),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                fontSize: 14,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                color: selected
+                    ? (isDark ? Colors.white : HabitikColors.green900)
+                    : (isDark ? Colors.white60 : HabitikColors.textMid),
+              ),
             ),
           ),
         ),
@@ -713,7 +723,8 @@ class _DateSelectorTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark ||
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
         isDarkModeNotifier.value;
 
     return Material(
@@ -722,6 +733,7 @@ class _DateSelectorTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: isDark ? HabitikColors.darkInputFill : HabitikColors.surface,
@@ -747,7 +759,9 @@ class _DateSelectorTile extends StatelessWidget {
                       style: GoogleFonts.outfit(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w500,
-                        color: isDark ? Colors.white54 : HabitikColors.textLight,
+                        color: isDark
+                            ? HabitikColors.green200
+                            : HabitikColors.textMid,
                       ),
                     ),
                     Text(

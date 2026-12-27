@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:habitik/core/services/bill_ocr_service.dart';
 import 'package:habitik/core/services/bill_service.dart';
+import 'package:habitik/core/services/session_service.dart';
 import 'package:habitik/core/theme/theme.dart';
 import 'package:habitik/data/models/bill_record.dart';
 import 'package:habitik/shared/widgets/feedback/feedback.dart';
@@ -24,7 +25,7 @@ enum ScanStep {
 /// Pantalla principal para HU 3.2: Carga Manual y Respaldo Documental (PDF/Imagen).
 /// Permite capturar boletas (cámara, galería o PDF), lectura local OCR,
 /// corrección manual inmediata ante escaneo fallido y vinculación documental al historial de auditoría.
-class ScanScreen extends StatefulWidget {
+class ScanScreen extends StatelessWidget {
   final BillOcrService? ocrService;
   final BillService? billService;
   final ImagePicker? imagePicker;
@@ -37,10 +38,34 @@ class ScanScreen extends StatefulWidget {
   });
 
   @override
-  State<ScanScreen> createState() => _ScanScreenState();
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: SessionService().currentUserNotifier,
+    builder: (context, user, _) => _ScanView(
+      key: ValueKey(user?.id),
+      ocrService: ocrService,
+      billService: billService,
+      imagePicker: imagePicker,
+    ),
+  );
 }
 
-class _ScanScreenState extends State<ScanScreen> {
+class _ScanView extends StatefulWidget {
+  const _ScanView({
+    super.key,
+    this.ocrService,
+    this.billService,
+    this.imagePicker,
+  });
+
+  final BillOcrService? ocrService;
+  final BillService? billService;
+  final ImagePicker? imagePicker;
+
+  @override
+  State<_ScanView> createState() => _ScanScreenState();
+}
+
+class _ScanScreenState extends State<_ScanView> {
   late final BillOcrService _ocrService;
   late final BillService _billService;
   late final ImagePicker _imagePicker;
@@ -196,6 +221,7 @@ class _ScanScreenState extends State<ScanScreen> {
     String? tempPath,
     Uint8List? fileBytes,
   }) async {
+    if (!mounted) return;
     // Validación previa inmediata
     final validationError = _ocrService.validateFile(
       fileName: fileName,
@@ -290,12 +316,25 @@ class _ScanScreenState extends State<ScanScreen> {
 
   /// Confirma y registra el consumo en el historial de auditoría
   Future<void> _handleConfirmBill(BillRecord bill) async {
+    if (_isSubmitting) return;
+    final session = SessionService();
+    final owner = session.currentUser?.id;
+    final credential = session.profileToken;
+    bool isCurrent() => session.currentUser?.id == owner &&
+        session.profileToken == credential;
     setState(() => _isSubmitting = true);
     try {
-      await _billService.registerBill(bill);
-      await _ocrService.cleanupTempFiles(specificPath: _tempFilePath);
+      final result = await _billService.registerBill(bill);
+      if (!mounted || !isCurrent()) return;
+      if (_lastCaptureSource != 'manual') {
+        try {
+          await _ocrService.cleanupTempFiles(specificPath: _tempFilePath);
+        } catch (_) {
+          // Document cleanup does not change the saved record.
+        }
+      }
 
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setState(() {
         _isSubmitting = false;
         _currentStep = ScanStep.initial;
@@ -306,14 +345,24 @@ class _ScanScreenState extends State<ScanScreen> {
         _currentBillDraft = BillRecord.empty;
       });
 
-      HabitikFeedback.showSuccess(
-        context,
-        'Consumo registrado correctamente',
-      );
+      if (result.syncStatus == BillSyncStatus.confirmed) {
+        HabitikFeedback.showSuccess(context, result.syncStatus.message);
+      } else {
+        HabitikFeedback.showInfo(
+          context,
+          result.syncStatus.message,
+          duration: const Duration(seconds: 6),
+        );
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setState(() => _isSubmitting = false);
-      HabitikFeedback.showError(context, 'Error al guardar registro: $e');
+      HabitikFeedback.showError(
+        context,
+        e is FormatException
+            ? e.message
+            : 'No se pudo guardar la boleta en este dispositivo. Verifica tu sesión e inténtalo de nuevo.',
+      );
     }
   }
 
@@ -340,7 +389,9 @@ class _ScanScreenState extends State<ScanScreen> {
                 builder: (context, bills, _) {
                   return Column(
                     children: [
-                      BillConsumptionChart(bills: bills),
+                      BillConsumptionChart(
+                        bills: bills.where((bill) => bill.syncStatus != BillSyncStatus.uncertain).toList(),
+                      ),
                       const SizedBox(height: 24),
                       BillHistorySection(bills: bills),
                     ],

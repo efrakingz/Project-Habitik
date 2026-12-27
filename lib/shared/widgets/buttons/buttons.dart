@@ -25,22 +25,32 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: height,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: height < 48 ? 48 : height,
+      ),
       child: _AnimatedTapWrapper(
         onTap: loading ? null : onTap,
         child: Container(
           decoration: BoxDecoration(
             gradient: gradient ?? HabitikColors.heroGreen,
             borderRadius: HabitikRadius.md_,
-            boxShadow: onTap != null ? HabitikShadows.colored(HabitikColors.green600) : [],
+            boxShadow: onTap != null
+                ? HabitikShadows.colored(HabitikColors.green600)
+                : [],
           ),
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: loading
               ? const SizedBox(
-                  width: 22, height: 22,
-                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    semanticsLabel: 'Cargando',
+                    color: Colors.white,
+                    strokeWidth: 2.5,
+                  ),
                 )
               : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -49,13 +59,16 @@ class PrimaryButton extends StatelessWidget {
                       Icon(icon, color: Colors.white, size: 20),
                       const SizedBox(width: 8),
                     ],
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        fontFamily: 'Nunito',
+                    Flexible(
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'Nunito',
+                        ),
                       ),
                     ),
                   ],
@@ -85,10 +98,16 @@ class SecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? HabitikColors.green700;
-    return SizedBox(
-      width: double.infinity,
-      height: 50,
+    final c =
+        color ??
+        (Theme.of(context).brightness == Brightness.dark
+            ? HabitikColors.green300
+            : HabitikColors.green800);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: 50,
+      ),
       child: _AnimatedTapWrapper(
         onTap: onTap,
         child: Container(
@@ -98,6 +117,7 @@ class SecondaryButton extends StatelessWidget {
             border: Border.all(color: c, width: 2),
           ),
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -105,7 +125,18 @@ class SecondaryButton extends StatelessWidget {
                 Icon(icon, color: c, size: 18),
                 const SizedBox(width: 8),
               ],
-              Text(label, style: TextStyle(color: c, fontSize: 15, fontWeight: FontWeight.w800, fontFamily: 'Nunito')),
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: c,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    fontFamily: 'Nunito',
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -124,6 +155,7 @@ class IconActionButton extends StatelessWidget {
   final Color? iconColor;
   final double size;
   final bool hasBadge;
+  final String? tooltip;
 
   const IconActionButton({
     super.key,
@@ -133,26 +165,41 @@ class IconActionButton extends StatelessWidget {
     this.iconColor,
     this.size = 36,
     this.hasBadge = false,
+    this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: size, height: size,
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(48),
+        padding: EdgeInsets.zero,
+      ),
+      icon: Container(
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           color: bgColor ?? HabitikColors.whiteOverlay20,
           shape: BoxShape.circle,
         ),
         child: Stack(
           children: [
-            Center(child: Icon(icon, color: iconColor ?? Colors.white, size: size * 0.5)),
+            Center(
+              child: Icon(
+                icon,
+                color: iconColor ?? Colors.white,
+                size: size * 0.5,
+              ),
+            ),
             if (hasBadge)
               Positioned(
-                top: 4, right: 4,
+                top: 4,
+                right: 4,
                 child: Container(
-                  width: 9, height: 9,
+                  width: 9,
+                  height: 9,
                   decoration: BoxDecoration(
                     color: HabitikColors.orange400,
                     shape: BoxShape.circle,
@@ -180,30 +227,51 @@ class _AnimatedTapWrapper extends StatefulWidget {
   State<_AnimatedTapWrapper> createState() => _AnimatedTapWrapperState();
 }
 
-class _AnimatedTapWrapperState extends State<_AnimatedTapWrapper> with SingleTickerProviderStateMixin {
+class _AnimatedTapWrapperState extends State<_AnimatedTapWrapper>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double> _scale;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: 80.ms, reverseDuration: 120.ms);
-    _scale = Tween(begin: 1.0, end: 0.94).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: 80.ms,
+      reverseDuration: 120.ms,
+    );
+    _scale = Tween(
+      begin: 1.0,
+      end: 0.94,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
   }
 
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: widget.onTap != null ? (_) => _ctrl.forward() : null,
-      onTapUp: widget.onTap != null ? (_) { _ctrl.reverse(); widget.onTap!(); } : null,
-      onTapCancel: () => _ctrl.reverse(),
-      child: AnimatedBuilder(
-        animation: _scale,
-        builder: (_, child) => Transform.scale(scale: _scale.value, child: child),
-        child: widget.child,
+    return Semantics(
+      button: true,
+      enabled: widget.onTap != null,
+      child: GestureDetector(
+        onTapDown: widget.onTap != null ? (_) => _ctrl.forward() : null,
+        onTapUp: widget.onTap != null
+            ? (_) {
+                _ctrl.reverse();
+                widget.onTap!();
+              }
+            : null,
+        onTapCancel: () => _ctrl.reverse(),
+        child: AnimatedBuilder(
+          animation: _scale,
+          builder: (_, child) =>
+              Transform.scale(scale: _scale.value, child: child),
+          child: widget.child,
+        ),
       ),
     );
   }

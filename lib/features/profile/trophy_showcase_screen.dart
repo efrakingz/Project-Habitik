@@ -6,6 +6,7 @@ import 'package:habitik/data/models/user.dart';
 import 'package:habitik/core/services/session_service.dart';
 import 'package:habitik/core/services/badge_service.dart';
 import 'package:habitik/shared/widgets/layout/layout.dart';
+import 'package:habitik/shared/widgets/feedback/feedback.dart';
 import 'widgets/badge_tile.dart';
 import 'widgets/badge_svg_icons.dart';
 
@@ -17,11 +18,15 @@ import 'widgets/badge_svg_icons.dart';
 class TrophyShowcaseScreen extends StatefulWidget {
   final UserProfile? user;
   final List<AchievementItem>? initialBadges;
+  final BadgeCatalog? initialData;
+  final BadgeService? badgeService;
 
   const TrophyShowcaseScreen({
     super.key,
     this.user,
     this.initialBadges,
+    this.initialData,
+    this.badgeService,
   });
 
   @override
@@ -30,45 +35,131 @@ class TrophyShowcaseScreen extends StatefulWidget {
 
 class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
   late UserProfile _user;
-  final BadgeService _badgeService = BadgeService();
+  final _session = SessionService();
+  late final _badgeService = widget.badgeService ?? BadgeService();
   List<AchievementItem> _allBadges = [];
-  bool _isLoading = true;
-  String? _errorMessage;
-  String _selectedFilter = 'todas'; // 'todas', 'desbloqueadas', 'pendientes'
+  BadgeSource? _source;
+  bool _isLoading = false;
+  bool _savingFeatured = false;
+  bool _hasSavedFeatured = false;
+  bool _sessionChanged = false;
+  String? _ownerToken;
+  int _loadRevision = 0;
+  String _selectedFilter = 'todas';
 
   @override
   void initState() {
     super.initState();
-    _user = widget.user ?? SessionService().currentUser ?? UserProfile.empty;
-    if (widget.initialBadges != null && widget.initialBadges!.isNotEmpty) {
-      _allBadges = widget.initialBadges!;
-      _isLoading = false;
+    _session.currentUserNotifier.addListener(_onSessionChanged);
+    _bindUser();
+  }
+
+  @override
+  void didUpdateWidget(TrophyShowcaseScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user?.id != widget.user?.id) _bindUser();
+  }
+
+  @override
+  void dispose() {
+    _session.currentUserNotifier.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _bindUser() {
+    _loadRevision++;
+    _user = widget.user ?? _session.currentUser ?? UserProfile.empty;
+    if (_session.currentUser?.id == _user.id) _user = _session.currentUser!;
+    _ownerToken = _session.profileToken;
+    _sessionChanged = _session.currentUser != null && _session.currentUser!.id != _user.id;
+    _allBadges = [];
+    _source = null;
+    _savingFeatured = false;
+    _hasSavedFeatured = false;
+    _isLoading = false;
+    _selectedFilter = 'todas';
+    if (_sessionChanged) return;
+    final initial = widget.initialData;
+    if (initial != null) {
+      _allBadges = initial.logros;
+      _source = initial.source;
+    } else if (widget.initialBadges case final badges?) {
+      _allBadges = badges;
     } else {
       _loadData();
     }
   }
 
-  Future<void> _loadData() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  void _onSessionChanged() {
+    final current = _session.currentUser;
+    if (_sessionChanged) return;
+    if (current?.id != _user.id || _session.profileToken != _ownerToken) {
+      _loadRevision++;
+      setState(() {
+        _sessionChanged = true;
+        _isLoading = false;
+        _allBadges = [];
+        _source = null;
+      });
+    } else if (current != null) {
+      setState(() => _user = current);
+    }
+  }
 
-    try {
-      final result = await _badgeService.fetchBadges(_user.id);
-      if (!mounted) return;
-      setState(() {
-        _allBadges = result.logros;
-        _isLoading = false;
-        // Refrescar perfil con nivel actualizado
-        _user = SessionService().currentUser ?? _user;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'No se pudo conectar a la vitrina de trofeos';
-        _isLoading = false;
-      });
+  Future<void> _loadData() async {
+    if (_sessionChanged) return;
+    final revision = ++_loadRevision;
+    setState(() => _isLoading = true);
+    final result = await _badgeService.fetchBadges(_user.id);
+    if (!mounted || revision != _loadRevision) return;
+    setState(() {
+      _allBadges = result.logros;
+      _source = result.source;
+      if (_source == BadgeSource.local) _selectedFilter = 'todas';
+      _isLoading = false;
+    });
+  }
+
+  bool get _canChangeBadges => !_sessionChanged && !_isLoading &&
+      _source == BadgeSource.remote && _ownerToken != null;
+
+  bool _isFeatured(AchievementItem badge) {
+    final selected = _user.badgeDestacado;
+    if (!badge.desbloqueado) return false;
+    if (selected == null) return !_hasSavedFeatured && badge.destacado;
+    if (badge.key == selected) return true;
+    return badge.emoji == selected &&
+        _allBadges.where((item) => item.desbloqueado && item.emoji == selected).length == 1;
+  }
+
+  Future<bool> _setFeatured(String? key) async {
+    if (!_canChangeBadges || _savingFeatured) return false;
+    final userId = _user.id;
+    final token = _ownerToken;
+    setState(() => _savingFeatured = true);
+    final saved = await _badgeService.guardarDestacado(userId, key);
+    if (!mounted || _sessionChanged || _user.id != userId || _ownerToken != token) {
+      return false;
+    }
+    setState(() {
+      _savingFeatured = false;
+      if (saved) {
+        _hasSavedFeatured = true;
+        _allBadges = _allBadges.map((badge) => badge.copyWith(
+          destacado: badge.desbloqueado && badge.key == key,
+        )).toList();
+      }
+    });
+    return saved;
+  }
+
+  Future<void> _clearFeatured() async {
+    final saved = await _setFeatured(null);
+    if (!mounted || _sessionChanged) return;
+    if (saved) {
+      HabitikFeedback.showInfo(context, 'Insignia destacada removida.');
+    } else {
+      HabitikFeedback.showError(context, 'No se pudo confirmar el cambio. Se conserva la insignia anterior.');
     }
   }
 
@@ -81,13 +172,10 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
   }
 
   AchievementItem? get _destacadoBadge {
-    final key = _badgeService.badgeDestacado ?? _user.badgeDestacado;
-    if (key == null) return null;
-    try {
-      return _allBadges.firstWhere((b) => b.key == key || b.emoji == key);
-    } catch (_) {
-      return null;
+    for (final badge in _allBadges) {
+      if (_isFeatured(badge)) return badge;
     }
+    return null;
   }
 
   @override
@@ -109,13 +197,15 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
             subtitulo: '🌱 Colecciona medallas por tus hábitos sustentables',
             roundedTop: false,
             useDefaultBackground: false,
-            headerLeft: GestureDetector(
-              onTap: () {
+            headerLeft: IconButton(
+              tooltip: 'Volver',
+              style: IconButton.styleFrom(fixedSize: const Size.square(48), padding: EdgeInsets.zero),
+              onPressed: () {
                 if (Navigator.canPop(context)) {
                   Navigator.pop(context);
                 }
               },
-              child: Container(
+              icon: Container(
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
@@ -154,12 +244,10 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                       child: Text(
                         'Colecciona medallas por tus hábitos sustentables',
                         style: GoogleFonts.outfit(
-                          color: const Color(0xFF6EE7B7),
+                          color: const Color(0xFFE0F8EF),
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -178,16 +266,35 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                   children: [
                     // ── 1. Banner Superior: Selector de Insignia Destacada ──
                     _FeaturedBadgeBanner(
-                      user: _user,
+                      user: _sessionChanged ? UserProfile.empty : _user,
                       destacado: destacado,
                       isDark: isDark,
-                      onClear: () async {
-                        await _badgeService.removerBadgeDestacado();
-                        _loadData();
-                      },
+                      onClear: _canChangeBadges && !_savingFeatured ? _clearFeatured : null,
                     ),
 
                     const SizedBox(height: 14),
+
+                    if (_sessionChanged || _source == BadgeSource.cache || _source == BadgeSource.local)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _sessionChanged
+                                ? 'La sesión cambió. Abre la vitrina de tu cuenta.'
+                                : _source == BadgeSource.cache
+                                    ? 'Sin sincronizar. Se muestra la última copia guardada de tu cuenta.'
+                                    : 'Sin sincronizar. Catálogo local de referencia.',
+                          ),
+                        ),
+                      ),
+
+                    if (!_isLoading && (_source == BadgeSource.cache || _source == BadgeSource.local))
+                      TextButton(
+                        onPressed: _loadData,
+                        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                        child: const Text('Actualizar medallas'),
+                      ),
 
                     // ── 2. Resumen de Estadísticas Gamificadas (3 columnas) ──
                     Row(
@@ -195,7 +302,7 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                         Expanded(
                           child: _StatCard(
                             label: 'Desbloqueadas',
-                            value: '$unlocked / $total',
+                            value: _source == BadgeSource.local || _sessionChanged ? '—' : '$unlocked / $total',
                             accentColor: const Color(0xFF10B981),
                             iconColor: const Color(0xFF34D399),
                             icon: Icons.military_tech_outlined,
@@ -206,7 +313,7 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                         Expanded(
                           child: _StatCard(
                             label: 'Monedas',
-                            value: '+$monedasLogros',
+                            value: _source == BadgeSource.local || _sessionChanged ? '—' : '+$monedasLogros',
                             accentColor: const Color(0xFFF59E0B),
                             iconColor: const Color(0xFFFBBF24),
                             icon: Icons.monetization_on_outlined,
@@ -218,7 +325,7 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                         Expanded(
                           child: _StatCard(
                             label: 'Nivel Jugador',
-                            value: 'Nv. ${_user.nivel}',
+                            value: _sessionChanged ? '—' : 'Nv. ${_user.nivel}',
                             accentColor: const Color(0xFF06B6D4),
                             iconColor: const Color(0xFF38BDF8),
                             icon: Icons.shield_outlined,
@@ -230,8 +337,8 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
 
                     const SizedBox(height: 16),
 
-                    // ── 3. Filtros en Chips: Todas, Desbloqueadas, Por Desbloquear ──
-                    SingleChildScrollView(
+                    // ── 3. Filtros ──
+                    if (_source != BadgeSource.local && !_sessionChanged) SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
@@ -254,38 +361,16 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                           child: CircularProgressIndicator(color: HabitikColors.green500),
                         ),
                       )
-                    else if (_errorMessage != null)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 30),
-                          child: Column(
-                            children: [
-                              Text(
-                                _errorMessage!,
-                                style: TextStyle(
-                                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              ElevatedButton(
-                                onPressed: _loadData,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: HabitikColors.green600,
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Reintentar'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
+                    else if (_sessionChanged)
+                      const SizedBox.shrink()
                     else if (_filteredBadges.isEmpty)
                       Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 40),
                           child: Text(
-                            'No hay medallas en esta categoría.',
+                            _allBadges.isEmpty && _source == BadgeSource.remote
+                                ? 'El servidor no devolvió medallas.'
+                                : 'No hay medallas en esta categoría.',
                             style: GoogleFonts.outfit(
                               color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF166534),
                               fontSize: 14,
@@ -302,8 +387,13 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
                         itemBuilder: (context, index) {
                           final badge = _filteredBadges[index];
                           return BadgeTile(
-                            badge: badge,
+                            badge: badge.copyWith(destacado: _isFeatured(badge)),
                             isDark: isDark,
+                            userId: _user.id,
+                            catalogReference: _source == BadgeSource.local,
+                            actionsEnabled: _canChangeBadges,
+                            badgeService: _badgeService,
+                            onSetFeatured: _setFeatured,
                             onBadgeUpdated: _loadData,
                           );
                         },
@@ -320,10 +410,15 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
 
   Widget _buildFilterChip(String label, String value, bool isDark) {
     final isSelected = _selectedFilter == value;
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
       onTap: () => setState(() => _selectedFilter = value),
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        alignment: Alignment.center,
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
@@ -350,6 +445,7 @@ class _TrophyShowcaseScreenState extends State<TrophyShowcaseScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -360,7 +456,7 @@ class _FeaturedBadgeBanner extends StatelessWidget {
   final UserProfile user;
   final AchievementItem? destacado;
   final bool isDark;
-  final VoidCallback onClear;
+  final VoidCallback? onClear;
 
   const _FeaturedBadgeBanner({
     required this.user,
@@ -423,7 +519,7 @@ class _FeaturedBadgeBanner extends StatelessWidget {
                   children: [
                     const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 14),
                     const SizedBox(width: 4),
-                    Text(
+                    Flexible(child: Text(
                       'INSIGNIA DESTACADA',
                       style: GoogleFonts.outfit(
                         fontSize: 10.5,
@@ -431,7 +527,7 @@ class _FeaturedBadgeBanner extends StatelessWidget {
                         color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
                         letterSpacing: 0.5,
                       ),
-                    ),
+                    )),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -439,8 +535,6 @@ class _FeaturedBadgeBanner extends StatelessWidget {
                   destacado != null
                       ? destacado!.nombre
                       : 'Ninguna insignia seleccionada',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.outfit(
                     color: isDark ? Colors.white : const Color(0xFF0F291E),
                     fontSize: 15,
@@ -450,10 +544,8 @@ class _FeaturedBadgeBanner extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   destacado != null
-                      ? 'Visible en tu avatar del Feed Familiar'
+                      ? 'Insignia seleccionada para tu perfil'
                       : 'Toca una medalla para lucirla con tu familia',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.outfit(
                     color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
                     fontSize: 11.5,
@@ -472,6 +564,7 @@ class _FeaturedBadgeBanner extends StatelessWidget {
                 color: isDark ? Colors.white70 : const Color(0xFF64748B),
               ),
               tooltip: 'Remover insignia destacada',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               onPressed: onClear,
             ),
         ],
@@ -546,29 +639,23 @@ class _StatCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    value,
-                    style: GoogleFonts.outfit(
-                      color: isDark ? Colors.white : const Color(0xFF0F291E),
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w900,
-                    ),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    color: isDark ? Colors.white : const Color(0xFF0F291E),
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
                 const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    style: GoogleFonts.outfit(
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 // Alias de accesibilidad y testing para cumplir tests de criterios de aceptación
@@ -576,7 +663,7 @@ class _StatCard extends StatelessWidget {
                   SizedBox(
                     width: 0,
                     height: 0,
-                    child: OverflowBox(
+                    child: ExcludeSemantics(child: OverflowBox(
                       minWidth: 0,
                       maxWidth: 0,
                       minHeight: 0,
@@ -585,7 +672,7 @@ class _StatCard extends StatelessWidget {
                         testAlias!,
                         style: const TextStyle(fontSize: 0.001, color: Colors.transparent),
                       ),
-                    ),
+                    )),
                   ),
               ],
             ),

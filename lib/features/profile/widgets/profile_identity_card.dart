@@ -4,7 +4,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:habitik/core/services/session_service.dart';
 import 'package:habitik/core/theme/theme.dart';
-import 'package:habitik/data/models/achievement.dart';
 import 'package:habitik/data/models/user.dart';
 import 'package:habitik/shared/widgets/avatar/avatar.dart';
 import 'package:habitik/shared/widgets/badges/badges.dart';
@@ -21,39 +20,8 @@ class ProfileIdentityCard extends StatelessWidget {
     required this.isDark,
   });
 
-  AchievementItem _getAchievementDetails(String key) {
-    final upper = key.toUpperCase().trim();
-    final title = BadgeSvgIcons.getBadgeTitle(key);
-
-    try {
-      return AchievementItem.officialCatalog.firstWhere(
-        (b) =>
-            b.key.toUpperCase() == upper ||
-            b.nombre.toUpperCase() == title.toUpperCase() ||
-            b.emoji == key,
-      );
-    } catch (_) {}
-
-    try {
-      return AchievementItem.mockList.firstWhere(
-        (b) =>
-            b.key.toUpperCase() == upper ||
-            b.nombre.toUpperCase() == title.toUpperCase() ||
-            b.emoji == key,
-      );
-    } catch (_) {}
-
-    return AchievementItem(
-      key: key,
-      nombre: title,
-      descripcion: 'Logro completado con éxito y seleccionado como insignia destacada en tu perfil.',
-      emoji: '⭐',
-      desbloqueado: true,
-    );
-  }
-
   void _showFeaturedBadgeModal(BuildContext context, String featuredKey, bool isDark) {
-    final item = _getAchievementDetails(featuredKey);
+    final title = BadgeSvgIcons.getBadgeTitle(featuredKey);
 
     showModalBottomSheet<void>(
       context: context,
@@ -106,7 +74,7 @@ class ProfileIdentityCard extends StatelessWidget {
                   ],
                 ),
                 alignment: Alignment.center,
-                child: BadgeSvgIcons.buildSvg(item.key, size: 40),
+                child: BadgeSvgIcons.buildSvg(featuredKey, size: 40),
               ),
 
               const SizedBox(height: 14),
@@ -144,7 +112,7 @@ class ProfileIdentityCard extends StatelessWidget {
 
               // Nombre del logro
               Text(
-                item.nombre,
+                title,
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   color: isDark ? Colors.white : const Color(0xFF0F291E),
@@ -155,44 +123,6 @@ class ProfileIdentityCard extends StatelessWidget {
               ),
 
               const SizedBox(height: 6),
-
-              // Descripción del logro
-              Text(
-                item.descripcion.isNotEmpty
-                    ? item.descripcion
-                    : 'Logro completado con éxito y lucido con orgullo en tu perfil.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.outfit(
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-
-              if (item.categoria.isNotEmpty || item.nivelTier.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF142E1F) : const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isDark ? HabitikColors.green700 : const Color(0xFFA5DCB6),
-                      width: 1,
-                    ),
-                  ),
-                  child: Text(
-                    '${item.categoria}${item.nivelTier.isNotEmpty ? ' · ${item.nivelTier}' : ''}',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? HabitikColors.green300 : const Color(0xFF166534),
-                    ),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 20),
 
               // Botón de cerrar ("¡Entendido!")
               SizedBox(
@@ -229,8 +159,10 @@ class ProfileIdentityCard extends StatelessWidget {
     return ValueListenableBuilder<UserProfile?>(
       valueListenable: SessionService().currentUserNotifier,
       builder: (context, sessionUser, _) {
-        final currentUser = sessionUser ?? user;
-        final featuredKey = SessionService().badgeDestacado ?? currentUser.badgeDestacado;
+        final currentUser = sessionUser?.id == user.id ? sessionUser! : user;
+        final featuredKey = sessionUser == null || sessionUser.id == user.id
+            ? currentUser.badgeDestacado
+            : null;
         final hasFeatured = featuredKey != null && featuredKey.isNotEmpty;
 
         return Column(

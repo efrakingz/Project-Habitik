@@ -341,6 +341,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   obscureText: _obscurePwd,
                                   isDark: isDark,
                                   suffixIcon: IconButton(
+                                    tooltip: _obscurePwd ? 'Mostrar contraseña' : 'Ocultar contraseña',
                                     icon: Icon(
                                       _obscurePwd
                                           ? Icons.visibility_outlined
@@ -374,7 +375,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         style: GoogleFonts.outfit(
                                           color: isDark
                                               ? HabitikColors.green300
-                                              : HabitikColors.green700,
+                                              : HabitikColors.green800,
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
                                         ),
@@ -690,7 +691,7 @@ class _RoleCard extends StatelessWidget {
             Text(
               subtitle,
               style: GoogleFonts.outfit(
-                color: isDark ? Colors.white54 : HabitikColors.textLight,
+                color: isDark ? HabitikColors.green200 : HabitikColors.textMid,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -754,7 +755,7 @@ class _InputField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: GoogleFonts.outfit(
-              color: isDark ? Colors.white38 : HabitikColors.textHint,
+              color: isDark ? HabitikColors.green200 : HabitikColors.textMid,
               fontSize: 13.5,
               fontWeight: FontWeight.w400,
             ),

@@ -184,7 +184,7 @@ class HabitikColors {
 
   // ── Gradientes reutilizables ──────────────────────────────────────────────
   static const Gradient heroGreen = LinearGradient(
-    colors: [Color(0xFF2E7D32), Color(0xFF43A047)],
+    colors: [green900, green800],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -286,13 +286,13 @@ class AppTheme {
     textTheme: GoogleFonts.nunitoTextTheme(),
     colorScheme: ColorScheme.fromSeed(
       seedColor: HabitikColors.green700,
-      primary: HabitikColors.green700,
+      primary: HabitikColors.green800,
       secondary: HabitikColors.amber400,
       surface: HabitikColors.bgLight,
     ),
     scaffoldBackgroundColor: HabitikColors.bgLight,
     appBarTheme: const AppBarTheme(
-      backgroundColor: HabitikColors.green700,
+      backgroundColor: HabitikColors.green800,
       foregroundColor: Colors.white,
       elevation: 0,
       centerTitle: false,
@@ -305,7 +305,7 @@ class AppTheme {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: HabitikColors.green700,
+        backgroundColor: HabitikColors.green800,
         foregroundColor: Colors.white,
         textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
         shape: RoundedRectangleBorder(borderRadius: HabitikRadius.md_),
@@ -315,18 +315,18 @@ class AppTheme {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: HabitikColors.green700,
+        foregroundColor: HabitikColors.green800,
         textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: HabitikColors.bgWhite,
       border: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green200)),
       enabledBorder: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green200)),
       focusedBorder: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green500, width: 2)),
-      labelStyle: const TextStyle(color: HabitikColors.textLight, fontFamily: 'Nunito'),
-      hintStyle: const TextStyle(color: HabitikColors.textHint, fontFamily: 'Nunito'),
+      labelStyle: const TextStyle(color: HabitikColors.textMid, fontFamily: 'Nunito'),
+      hintStyle: const TextStyle(color: HabitikColors.textMid, fontFamily: 'Nunito'),
     ),
   );
 
@@ -356,7 +356,7 @@ class AppTheme {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: HabitikColors.green600,
+        backgroundColor: HabitikColors.green800,
         foregroundColor: Colors.white,
         textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
         shape: RoundedRectangleBorder(borderRadius: HabitikRadius.md_),
@@ -372,12 +372,12 @@ class AppTheme {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFF1E2E22),
+      fillColor: HabitikColors.darkCardBg,
       border: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green600)),
       enabledBorder: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green600)),
       focusedBorder: OutlineInputBorder(borderRadius: HabitikRadius.md_, borderSide: const BorderSide(color: HabitikColors.green400, width: 2)),
       labelStyle: const TextStyle(color: HabitikColors.green200, fontFamily: 'Nunito'),
-      hintStyle: const TextStyle(color: Colors.white30, fontFamily: 'Nunito'),
+      hintStyle: const TextStyle(color: HabitikColors.green200, fontFamily: 'Nunito'),
     ),
   );
 }

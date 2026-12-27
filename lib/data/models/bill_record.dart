@@ -1,3 +1,18 @@
+enum BillSyncStatus {
+  local('Guardada en este dispositivo'),
+  uncertain('Confirmación del servidor incierta'),
+  confirmed('Confirmada por el servidor');
+
+  const BillSyncStatus(this.label);
+  final String label;
+
+  String get message => switch (this) {
+    local => 'Boleta guardada en este dispositivo, sin confirmación del servidor.',
+    uncertain => 'Boleta guardada en este dispositivo. El servidor pudo recibirla. Consulta el historial antes de volver a ingresarla.',
+    confirmed => 'Boleta confirmada por el servidor.',
+  };
+}
+
 /// Modelo inmutable para el registro histórico y auditoría de boletas de servicios
 /// (HU 3.2: Carga Manual y Respaldo Documental).
 class BillRecord {
@@ -26,6 +41,8 @@ class BillRecord {
   final String? documentType; // 'pdf' | 'imagen'
   final int? documentSizeBytes;
   final DateTime createdAt;
+  final BillSyncStatus syncStatus;
+  final String? serverId;
 
   const BillRecord({
     required this.id,
@@ -43,6 +60,8 @@ class BillRecord {
     this.documentType,
     this.documentSizeBytes,
     required this.createdAt,
+    this.syncStatus = BillSyncStatus.local,
+    this.serverId,
   });
 
   /// Instancia vacía por defecto para evitar nulls
@@ -89,6 +108,8 @@ class BillRecord {
     String? documentType,
     int? documentSizeBytes,
     DateTime? createdAt,
+    BillSyncStatus? syncStatus,
+    String? serverId,
   }) {
     return BillRecord(
       id: id ?? this.id,
@@ -106,6 +127,8 @@ class BillRecord {
       documentType: documentType ?? this.documentType,
       documentSizeBytes: documentSizeBytes ?? this.documentSizeBytes,
       createdAt: createdAt ?? this.createdAt,
+      syncStatus: syncStatus ?? this.syncStatus,
+      serverId: serverId ?? this.serverId,
     );
   }
 
@@ -146,6 +169,10 @@ class BillRecord {
 
     return BillRecord(
       id: json['id']?.toString() ?? '',
+      syncStatus: BillSyncStatus.values
+          .where((status) => status.name == json['local_sync_status'])
+          .firstOrNull ?? BillSyncStatus.local,
+      serverId: json['local_server_id'] is String ? json['local_server_id'] as String : null,
       tipoServicio: tipoServicioNormalizado,
       proveedor: _providerCodes.entries
               .where((entry) => entry.value == json['provider_code']?.toString())
@@ -180,6 +207,8 @@ class BillRecord {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'local_sync_status': syncStatus.name,
+      if (serverId != null) 'local_server_id': serverId,
       'service_type': tipoServicio.toLowerCase(),
       'tipo_servicio': tipoServicio,
       'provider': proveedor,

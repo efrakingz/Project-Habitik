@@ -151,14 +151,6 @@ class FamilyMember {
             break;
           }
         }
-        if (elegido == null) {
-          for (final item in logrosList) {
-            if (item is Map && (item['desbloqueado'] == true || item['completado'] == true || item['unlocked'] == true)) {
-              elegido = item;
-              break;
-            }
-          }
-        }
         if (elegido != null) {
           badge = elegido['codigo']?.toString() ??
               elegido['key']?.toString() ??
@@ -172,14 +164,6 @@ class FamilyMember {
           if (item is Map && (item['destacado'] == true || item['selected'] == true)) {
             elegido = item;
             break;
-          }
-        }
-        if (elegido == null) {
-          for (final item in badgesList) {
-            if (item is Map && (item['desbloqueado'] == true || item['unlocked'] == true)) {
-              elegido = item;
-              break;
-            }
           }
         }
         if (elegido != null) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -6,6 +7,7 @@ import 'package:habitik/core/theme/theme.dart';
 import 'package:habitik/shared/widgets/modals/modals.dart';
 import 'package:habitik/shared/widgets/icons/game_icons.dart';
 import '../game/speedrun_game.dart';
+import '../game/models/shower_rules.dart';
 import '../game/models/speedrun_state.dart';
 
 class FloatingMessage {
@@ -35,7 +37,7 @@ class _HudOverlayState extends State<HudOverlay> {
 
   final List<FloatingMessage> _floatingMessages = [];
 
-  bool get isSolved => widget.game.elapsedShowerSeconds >= 180.0;
+  bool get isSolved => widget.game.canFinishShower;
 
   @override
   void initState() {
@@ -210,7 +212,7 @@ class _HudOverlayState extends State<HudOverlay> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      "¡Ponte cómodo y abre la llave! El cronómetro empezará en:",
+                      "El tiempo válido es de 4 a 10 minutos. El cronómetro empezará en:",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.outfit(
                         color: HabitikColors.textMid,
@@ -311,15 +313,16 @@ class _HudOverlayState extends State<HudOverlay> {
     // ─────────────────────────────────────────────────────────────
     // 2. MODO JUEGO ACTIVO (Cronómetro en marcha)
     // ─────────────────────────────────────────────────────────────
-    final minutes = (game.elapsedShowerSeconds / 60).floor();
-    final seconds = (game.elapsedShowerSeconds % 60).floor();
+    final minutes = game.elapsedWholeSeconds ~/ 60;
+    final seconds = game.elapsedWholeSeconds % 60;
     final timeStr = "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
 
     // Colores semánticos según el tiempo transcurrido
-    final isOver10 = game.elapsedShowerSeconds > 600.0;
-    final isWarning = game.elapsedShowerSeconds > 480.0 && !isOver10;
-    final isOptimal = isSolved && game.elapsedShowerSeconds <= 300.0;
-    final isIntermediate = isSolved && game.elapsedShowerSeconds > 300.0 && game.elapsedShowerSeconds <= 480.0;
+    final tier = game.currentTier;
+    final isOver10 = tier == ShowerTier.tooLong;
+    final isWarning = tier == ShowerTier.extended;
+    final isOptimal = tier == ShowerTier.optimal;
+    final isIntermediate = tier == ShowerTier.intermediate;
 
     final timerBgColor = isOver10
         ? const Color(0xFFFEF2F2)
@@ -339,7 +342,7 @@ class _HudOverlayState extends State<HudOverlay> {
             ? const Color(0xFFD97706)
             : (isSolved ? const Color(0xFF16A34A) : const Color(0xFF0284C7)));
 
-    final gaugeProgress = (game.elapsedShowerSeconds / 600.0).clamp(0.0, 1.0);
+    final gaugeProgress = (game.elapsedShowerSeconds / ShowerRules.maxSeconds).clamp(0.0, 1.0);
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -434,7 +437,7 @@ class _HudOverlayState extends State<HudOverlay> {
                                 children: [
                                   Text(
                                     !isSolved
-                                        ? "🔒 Esperando 3 min"
+                                        ? "🔒 Esperando 4 min"
                                         : (isOptimal
                                             ? "🏆 Óptimo"
                                             : (isIntermediate
@@ -475,6 +478,7 @@ class _HudOverlayState extends State<HudOverlay> {
                         ],
                       ),
                       child: IconButton(
+                        tooltip: 'Salir de Speedrun de la Ducha',
                         icon: const Icon(Icons.close_rounded, color: Color(0xFF0284C7), size: 24),
                         onPressed: _showExitConfirmationDialog,
                       ),
@@ -619,7 +623,7 @@ class _HudOverlayState extends State<HudOverlay> {
                     ),
                     child: Text(
                       !isSolved
-                          ? "🔒 Esperando 3 minutos mínimos"
+                          ? "🔒 Esperando 4 minutos mínimos"
                           : (isOptimal
                               ? "🏆 ¡Récord Óptimo! (+200 XP · +2 🪙)"
                               : (isIntermediate
@@ -641,7 +645,7 @@ class _HudOverlayState extends State<HudOverlay> {
                   // Consejo ecológico en vivo
                   Text(
                     isOver10
-                        ? "Has superado los 10 minutos recomendados. Cierra la llave para evitar derroches."
+                        ? "Has superado los 10 minutos permitidos. Cierra la llave para evitar derroches."
                         : (isWarning
                             ? "Te estás acercando al límite de los 10 minutos. Es hora de terminar."
                             : (isSolved
@@ -670,21 +674,17 @@ class _HudOverlayState extends State<HudOverlay> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   GestureDetector(
-                    onTap: () {
-                      if (isSolved) {
-                        game.completeShower();
-                      } else {
-                        _showWarning("¡Aún no pasan los 3 minutos mínimos!");
-                      }
-                    },
+                    key: const ValueKey('speedrun-finish'),
+                    onTap: isSolved ? game.completeShower : null,
                     child: Container(
                       width: double.infinity,
-                      height: 56,
+                      constraints: const BoxConstraints(minHeight: 56),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         gradient: isSolved
                             ? const LinearGradient(
-                                colors: [Color(0xFF10B981), Color(0xFF059669)],
+                                colors: [Color(0xFF047857), Color(0xFF065F46)],
                               )
                             : const LinearGradient(
                                 colors: [Color(0xFFCBD5E1), Color(0xFF94A3B8)],
@@ -712,19 +712,20 @@ class _HudOverlayState extends State<HudOverlay> {
                         children: [
                           Icon(
                             isSolved ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
-                            color: Colors.white,
+                            color: isSolved ? Colors.white : const Color(0xFF0F172A),
                             size: 22,
                           ),
                           const SizedBox(width: 8),
-                          Text(
+                          Flexible(child: Text(
                             isSolved ? "¡LISTO, CERRÉ LA LLAVE!" : "DUCHA EN PROGRESO",
+                            textAlign: TextAlign.center,
                             style: GoogleFonts.outfit(
-                              color: Colors.white,
+                              color: isSolved ? Colors.white : const Color(0xFF0F172A),
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 0.5,
                             ),
-                          ),
+                          )),
                         ],
                       ),
                     ),
@@ -732,30 +733,25 @@ class _HudOverlayState extends State<HudOverlay> {
                       .animate(target: _shakeButton ? 1.0 : 0.0)
                       .shake(duration: 400.ms),
 
-                  const SizedBox(height: 12),
+                  if (kDebugMode) ...[
+                    const SizedBox(height: 12),
 
-                  // Botón discreto de prueba
-                  GestureDetector(
-                    onTap: () {
-                      game.completeShower();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFCBD5E1), width: 1.0),
-                      ),
-                      child: Text(
-                        "Finalizar ahora (Modo Prueba)",
-                        style: GoogleFonts.outfit(
-                          color: HabitikColors.textMid,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                    // Botón discreto de prueba
+                    TextButton(
+                      onPressed: game.completeShower,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.square(48),
+                        foregroundColor: HabitikColors.textMid,
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
                         ),
+                        textStyle: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.w700),
                       ),
+                      child: const Text('Finalizar ahora (Modo Prueba)', textAlign: TextAlign.center),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

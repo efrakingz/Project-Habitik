@@ -58,27 +58,28 @@ class HabitikErrorView extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
             if (onRetry != null) ...[
               const SizedBox(height: 10),
-              SizedBox(
-                height: 32,
-                child: TextButton.icon(
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh_rounded, size: 15),
-                  label: Text(
-                    retryLabel,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              TextButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: Text(
+                  retryLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
-                  style: TextButton.styleFrom(
-                    foregroundColor: isDark ? const Color(0xFF34D399) : HabitikColors.green700,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  foregroundColor: isDark
+                      ? const Color(0xFF34D399)
+                      : HabitikColors.green800,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
               ),
             ],
@@ -88,7 +89,7 @@ class HabitikErrorView extends StatelessWidget {
     }
 
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -97,14 +98,11 @@ class HabitikErrorView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: (isDark ? Colors.white : HabitikColors.orange400).withValues(alpha: 0.1),
+                color: (isDark ? Colors.white : HabitikColors.orange400)
+                    .withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                size: 48,
-                color: HabitikColors.orange500,
-              ),
+              child: Icon(icon, size: 48, color: HabitikColors.orange500),
             ),
             const SizedBox(height: 16),
             if (title != null) ...[
@@ -135,13 +133,19 @@ class HabitikErrorView extends StatelessWidget {
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(
                   retryLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: HabitikColors.green500,
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),

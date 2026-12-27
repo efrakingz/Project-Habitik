@@ -297,9 +297,14 @@ class _HudOverlayState extends State<HudOverlay> {
                 const SizedBox(width: 8),
 
                 // ── 2. Botón Redondo de Salida / Pausa con Diálogo de Confirmación ──
-                GestureDetector(
-                  onTap: _showExitConfirmationDialog,
-                  child: Container(
+                IconButton(
+                  tooltip: 'Salir de Eco-Puzzle',
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(48),
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: _showExitConfirmationDialog,
+                  icon: Container(
                     width: 44,
                     height: 44,
                     alignment: Alignment.center,

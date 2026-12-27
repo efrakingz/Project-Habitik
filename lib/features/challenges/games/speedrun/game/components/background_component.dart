@@ -1,3 +1,4 @@
+import '../models/shower_rules.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -55,7 +56,7 @@ class BackgroundComponent extends PositionComponent with HasGameReference<Speedr
   void render(Canvas canvas) {
     final showerTime = game.elapsedShowerSeconds;
     // Factor de calidez 0.0 (inicio) a 1.0 (10 mins / 600s)
-    final heatFactor = (showerTime / 600.0).clamp(0.0, 1.0);
+    final heatFactor = (showerTime / ShowerRules.maxSeconds).clamp(0.0, 1.0);
 
     final rect = Rect.fromLTWH(0, 0, size.x, size.y);
 

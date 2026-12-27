@@ -30,6 +30,9 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late UserProfile _user;
+  final _session = SessionService();
+  String? _ownerToken;
+  int _ownerRevision = 0;
   List<FamilyMember> _familyMembers = [];
   bool _loadingMembers = false;
   bool _generatingInvite = false;
@@ -38,8 +41,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _user = widget.user ?? SessionService().currentUser ?? UserProfile.empty;
+    _user = _session.currentUser ?? widget.user ?? UserProfile.empty;
+    _ownerToken = _session.profileToken;
+    _session.currentUserNotifier.addListener(_onSessionChanged);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _session.currentUserNotifier.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    final current = _session.currentUser;
+    final token = _session.profileToken;
+    if (current?.id == _user.id && token == _ownerToken) return;
+    _ownerRevision++;
+    setState(() {
+      _user = current ?? UserProfile.empty;
+      _ownerToken = token;
+      _familyMembers = [];
+      _loadingMembers = false;
+      _errorMessage = null;
+    });
+    if (current != null) _loadData();
   }
 
   Future<void> _loadData() async {
@@ -50,13 +76,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _fetchUserProfile() async {
+    final token = _ownerToken;
+    if (_user.id.isEmpty || token == null) return;
+    final revision = _ownerRevision;
     try {
-      final response = await ApiClient().get('/auth/perfil/${_user.id}');
-      if (!mounted) return;
+      final response = await ApiClient().get('/auth/perfil/${_user.id}', token: token, isRetry: true);
+      if (!mounted || revision != _ownerRevision) return;
 
       final jsonResponse = jsonDecode(response.body);
       if (jsonResponse['ok'] == true && jsonResponse['data'] != null) {
         final updatedUser = UserProfile.fromJson(jsonResponse['data']);
+        if (updatedUser.id != _user.id) return;
 
         setState(() {
           _user = updatedUser;
@@ -78,7 +108,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _fetchFamilyMembers() async {
-    if (_user.familyId == null || _user.familyId!.isEmpty) return;
+    final token = _ownerToken;
+    if (_user.familyId == null || _user.familyId!.isEmpty || token == null) return;
+    final revision = _ownerRevision;
 
     setState(() {
       _loadingMembers = true;
@@ -86,8 +118,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
 
     try {
-      final response = await ApiClient().get('/familia/miembros');
-      if (!mounted) return;
+      final response = await ApiClient().get('/familia/miembros', token: token, isRetry: true);
+      if (!mounted || revision != _ownerRevision) return;
 
       final List<dynamic> data = jsonDecode(response.body);
       final rawMembers = data.map((json) {
@@ -98,14 +130,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final enriched = await BadgeService().enrichMembers(rawMembers);
       enriched.sort((a, b) => b.xp.compareTo(a.xp));
 
-      if (mounted) {
+      if (mounted && revision == _ownerRevision) {
         setState(() {
           _familyMembers = enriched;
           _loadingMembers = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && revision == _ownerRevision) {
         setState(() {
           _errorMessage = e.toString().replaceAll('Exception:', '').trim();
           _loadingMembers = false;
@@ -142,6 +174,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 headerActions: [
                   IconActionButton(
                     icon: Icons.info_outline_rounded,
+                    tooltip: 'Información del perfil',
                     onTap: () => ProfileStatsInfoModal.show(context, isDark: isDark),
                     bgColor: Colors.white.withAlpha(50),
                     iconColor: Colors.white,
@@ -149,6 +182,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(width: 8),
                   IconActionButton(
                     icon: Icons.logout_rounded,
+                    tooltip: 'Cerrar sesión',
                     onTap: () => RootRouter.logout(context),
                     bgColor: HabitikColors.orange500,
                   ),
@@ -165,6 +199,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 20),
 
                         ProfileBadgesCard(
+                          key: ValueKey(_ownerRevision),
                           user: activeUser,
                           isDark: isDark,
                           onDataChanged: _loadData,

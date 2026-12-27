@@ -146,6 +146,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
             if (isJefe) ...[
               IconActionButton(
                 icon: Icons.info_outline_rounded,
+                tooltip: 'Guía de valor de monedas',
                 onTap: () => CoinValueInfoModal.show(context, isDark: isDark),
                 bgColor: Colors.white.withAlpha(50),
                 iconColor: Colors.white,
@@ -153,8 +154,8 @@ class _RewardsScreenState extends State<RewardsScreen> {
               const SizedBox(width: 8),
             ],
             // ── Botón Crear / Proponer (verde sólido) ───────────────
-            GestureDetector(
-              onTap: () {
+            FilledButton.icon(
+              onPressed: () {
                 if (isJefe) {
                   showCreateRewardDialog(
                     context,
@@ -182,37 +183,14 @@ class _RewardsScreenState extends State<RewardsScreen> {
                   );
                 }
               },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: HabitikColors.green700,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.20),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.add_rounded,
-                        size: 16, color: Colors.white),
-                    const SizedBox(width: 4),
-                    Text(
-                      isJefe ? 'Nueva meta' : 'Proponer',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.square(48),
+                backgroundColor: HabitikColors.green800,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: Text(isJefe ? 'Nueva meta' : 'Proponer'),
             ),
             const SizedBox(width: 8),
             // ── Tarjeta de Monedas Original ──────────────────────────
@@ -225,14 +203,19 @@ class _RewardsScreenState extends State<RewardsScreen> {
   }
 
   Widget _buildCoinsCard(BuildContext context, int monedas, bool isDark) {
-    return GestureDetector(
-      onTap: () => _mostrarDetalleMonedas(context, monedas, isDark),
+    return TextButton(
+      onPressed: () => _mostrarDetalleMonedas(context, monedas, isDark),
+      style: TextButton.styleFrom(
+        minimumSize: const Size.square(48),
+        padding: EdgeInsets.zero,
+      ),
       child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
           color: isDark
-              ? const Color(0xFF1E2F23).withValues(alpha: 0.85)
-              : Colors.white.withValues(alpha: 0.25),
+              ? const Color(0xFF1E2F23)
+              : HabitikColors.green900,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
             color: isDark

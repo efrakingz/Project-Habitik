@@ -26,34 +26,56 @@ class OnboardingProgressHeader extends StatelessWidget {
           Row(
             children: [
               if (currentStep > 0) ...[
-                GestureDetector(
-                  onTap: onPrev,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    margin: const EdgeInsets.only(right: 8),
+                IconButton(
+                  tooltip: 'Volver al paso anterior',
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(48),
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: onPrev,
+                  icon: Container(
+                    width: 26,
+                    height: 26,
                     decoration: const BoxDecoration(
                       color: HabitikColors.whiteOverlay20,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
               ] else ...[
                 Container(
                   width: 28,
                   height: 28,
-                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                  child: const Icon(Icons.eco, color: HabitikColors.green700, size: 16),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.eco,
+                    color: HabitikColors.green700,
+                    size: 16,
+                  ),
                 ),
                 const SizedBox(width: 8),
               ],
-              const Text(
-                'Habitik',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
+              const Expanded(
+                child: Text(
+                  'Habitik',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () async {
+              TextButton.icon(
+                onPressed: () async {
                   final confirm = await HabitikConfirmDialog.show(
                     context,
                     title: 'Cerrar Sesión',
@@ -71,22 +93,23 @@ class OnboardingProgressHeader extends StatelessWidget {
                     await SessionService().clearSession();
                   }
                 },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  textStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
                   ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.logout, color: Colors.white, size: 14),
-                      SizedBox(width: 4),
-                      Text('Salir', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                    ],
+                  foregroundColor: Colors.white,
+                  backgroundColor: HabitikColors.green900,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.3),
+                    ),
                   ),
                 ),
+                icon: const Icon(Icons.logout, size: 14),
+                label: const Text('Salir'),
               ),
             ],
           ),
@@ -94,13 +117,23 @@ class OnboardingProgressHeader extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Paso ${currentStep + 1} de $totalSteps',
-                style: const TextStyle(color: HabitikColors.green200, fontSize: 12),
+              Flexible(
+                child: Text(
+                  'Paso ${currentStep + 1} de $totalSteps',
+                  style: const TextStyle(
+                    color: Color(0xFFE0F8EF),
+                    fontSize: 12,
+                  ),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${((currentStep + 1) / totalSteps * 100).round()}%',
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),

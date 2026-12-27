@@ -1,437 +1,524 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../data/models/achievement.dart';
 import '../../data/models/family_member.dart';
+import '../../data/models/user.dart';
 import 'api_client.dart';
 import 'session_service.dart';
 
-/// Resultado del reclamo de recompensas de un logro
-class ReclamarLogroResult {
-  final bool exito;
-  final int monedasGanadas;
-  final int saldoMonedas;
-  final String mensaje;
+enum BadgeSource { remote, cache, local }
 
-  const ReclamarLogroResult({
-    required this.exito,
-    this.monedasGanadas = 0,
-    this.saldoMonedas = 0,
-    required this.mensaje,
-  });
+class BadgeCatalog {
+  const BadgeCatalog(this.source, this.logros, {this.nivelActual});
+
+  final BadgeSource source;
+  final List<AchievementItem> logros;
+  final int? nivelActual;
 }
 
-/// Servicio Singleton para el Módulo de Logros, Medallas y Vitrina de Trofeos
-/// (HU 4.2C y HU 4.2C.2).
+class ReclamarLogroResult {
+  const ReclamarLogroResult({
+    this.exito = false,
+    this.incierto = false,
+    this.monedasGanadas,
+    this.saldoMonedas,
+    required this.mensaje,
+  });
+
+  final bool exito;
+  final bool incierto;
+  final int? monedasGanadas;
+  final int? saldoMonedas;
+  final String mensaje;
+}
+
+typedef _BadgeSession = ({
+  String id,
+  String? token,
+  String server,
+  int version,
+});
+
 class BadgeService {
-  static final BadgeService _instance = BadgeService._internal();
+  static final BadgeService _instance = BadgeService._(
+    ApiClient(),
+    http.Client(),
+  );
   factory BadgeService() => _instance;
-  BadgeService._internal();
 
-  final ApiClient _apiClient = ApiClient();
-  final SessionService _sessionService = SessionService();
+  @visibleForTesting
+  BadgeService.testing(ApiClient api, http.Client profileClient)
+    : this._(api, profileClient);
 
-  /// Cache en memoria de insignias de miembros familiares para evitar llamadas repetitivas
-  final Map<String, String?> _memberBadgeCache = {};
-
-  /// Retorna la insignia destacada actual desde la sesión
-  String? get badgeDestacado => _sessionService.badgeDestacado;
-
-  /// Remueve o limpia la insignia destacada actual
-  Future<void> removerBadgeDestacado() async {
-    await _sessionService.setBadgeDestacado(null);
-    _syncBadgeDestacadoToBackend(null);
+  BadgeService._(this._api, this._profileClient) {
+    _onSessionChanged();
+    _session.currentUserNotifier.addListener(_onSessionChanged);
   }
 
-  /// Enriquece la lista de miembros del hogar con sus insignias destacadas
-  /// consultadas directamente desde la base de datos (/auth/perfil/:id y /logros/:id).
+  final ApiClient _api;
+  final http.Client _profileClient;
+  final _session = SessionService();
+  String? _account;
+  String? _token;
+  int _sessionVersion = 0;
+  int _claimRevision = 0;
+  final _claiming = <_BadgeSession>{};
+  final _saving = <_BadgeSession>{};
+  final _uncertainClaims = <String>{};
+  final _confirmedClaims = <String>{};
+
+  void _onSessionChanged() {
+    final account = _session.currentUser?.id;
+    final token = _session.profileToken;
+    if (account == _account && token == _token) return;
+    _account = account;
+    _token = token;
+    _sessionVersion++;
+    _uncertainClaims.clear();
+    _confirmedClaims.clear();
+  }
+
+  _BadgeSession get _scope => (
+    id: _session.currentUser?.id ?? '',
+    token: _session.profileToken,
+    server: ApiClient.baseUrl,
+    version: _sessionVersion,
+  );
+
+  @visibleForTesting
+  void dispose() {
+    _session.currentUserNotifier.removeListener(_onSessionChanged);
+    _profileClient.close();
+  }
+
   Future<List<FamilyMember>> enrichMembers(List<FamilyMember> members) async {
-    final current = _sessionService.currentUser;
-    final String? currentSessionBadge = _sessionService.badgeDestacado;
-
-    return Future.wait(members.map((m) async {
-      final isMe = current != null &&
-          (m.id == current.id ||
-              (m.id.isEmpty &&
-                  m.nombre.toLowerCase().trim() ==
-                      current.nombre.toLowerCase().trim()));
-
-      if (isMe) {
-        final effectiveBadge =
-            currentSessionBadge ?? current.badgeDestacado ?? m.badgeDestacado;
-        return m.copyWith(
-          xp: current.xp > 0 ? current.xp : m.xp,
-          nivel: current.nivel > 0 ? current.nivel : m.nivel,
-          badgeDestacado: effectiveBadge,
-        );
-      }
-
-      // Si ya vino la insignia destacada en el JSON de /familia/miembros desde la BD, respetarla
-      if (m.badgeDestacado != null && m.badgeDestacado!.trim().isNotEmpty) {
-        return m;
-      }
-
-      // Consultar estrictamente desde la BD (/auth/perfil/:id y /logros/:id)
-      final badgeFromDb = await fetchMemberBadge(m.id);
-      return m.copyWith(badgeDestacado: badgeFromDb);
-    }));
-  }
-
-  /// Consulta la insignia destacada de un miembro desde la base de datos (backend como única fuente de verdad)
-  Future<String?> fetchMemberBadge(String memberId) async {
-    if (memberId.isEmpty) return null;
-
-    if (_memberBadgeCache.containsKey(memberId)) {
-      return _memberBadgeCache[memberId];
-    }
-
-    // 1. Consultar perfil en BD (GET /auth/perfil/:id)
-    try {
-      final perfilRes = await _apiClient.get('/auth/perfil/$memberId');
-      if (perfilRes.statusCode == 200) {
-        final jsonResponse = jsonDecode(perfilRes.body);
-        final dynamic data = jsonResponse['data'] ?? jsonResponse;
-        if (data is Map) {
-          String? badge = data['badge_destacado']?.toString() ??
-              data['badgeDestacado']?.toString() ??
-              data['insignia_destacada']?.toString() ??
-              data['badge']?.toString();
-
-          if (badge == null && data['avatar'] != null) {
-            if (data['avatar'] is Map) {
-              badge = (data['avatar'] as Map)['badge_destacado']?.toString() ??
-                  (data['avatar'] as Map)['badgeDestacado']?.toString();
-            } else if (data['avatar'] is String) {
-              try {
-                final av = jsonDecode(data['avatar']);
-                if (av is Map) {
-                  badge = av['badge_destacado']?.toString() ??
-                      av['badgeDestacado']?.toString();
-                }
-              } catch (_) {}
-            }
-          }
-
-          if (badge != null && badge.trim().isNotEmpty && badge != 'null') {
-            _memberBadgeCache[memberId] = badge;
-            return badge;
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [BadgeService] Error consultando /auth/perfil/$memberId: $e');
-    }
-
-    // 2. Consultar vitrina de logros del miembro en BD (GET /logros/:id)
-    try {
-      final logrosRes = await _apiClient.get('/logros/$memberId');
-      if (logrosRes.statusCode == 200) {
-        final decoded = jsonDecode(logrosRes.body);
-        List<dynamic> listaRaw = [];
-        if (decoded is Map && decoded['logros'] is List) {
-          listaRaw = decoded['logros'];
-        } else if (decoded is Map && decoded['data'] is List) {
-          listaRaw = decoded['data'];
-        } else if (decoded is Map && decoded['data'] is Map && decoded['data']['logros'] is List) {
-          listaRaw = decoded['data']['logros'];
-        } else if (decoded is List) {
-          listaRaw = decoded;
-        }
-
-        // 2a. Buscar si en la BD tiene un logro marcado como destacado
-        Map? elegido;
-        for (final item in listaRaw) {
-          if (item is Map && (item['destacado'] == true || item['es_destacado'] == true || item['selected'] == true)) {
-            elegido = item;
-            break;
-          }
-        }
-
-        // 2b. Si la BD no usa flag de destacado plano, tomar el logro desbloqueado en la BD
-        if (elegido == null) {
-          for (final item in listaRaw) {
-            if (item is Map && (item['desbloqueado'] == true || item['completado'] == true || item['unlocked'] == true)) {
-              elegido = item;
-              break;
-            }
-          }
-        }
-
-        if (elegido != null) {
-          final key = elegido['codigo']?.toString() ??
-              elegido['key']?.toString() ??
-              elegido['id']?.toString() ??
-              elegido['titulo']?.toString();
-          if (key != null && key.isNotEmpty && key != 'null') {
-            _memberBadgeCache[memberId] = key;
-            return key;
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [BadgeService] Error consultando /logros/$memberId: $e');
-    }
-
-    // El backend es la única fuente de verdad: si no tiene logro desbloqueado ni destacado en la BD, es null.
-    _memberBadgeCache[memberId] = null;
-    return null;
-  }
-
-  /// Consulta la vitrina de logros y nivel del usuario (GET /logros/:userId).
-  /// Regla Backend: Actualiza el nivel del jugador en la sesión global en vivo.
-  Future<({int nivelActual, List<AchievementItem> logros})> fetchBadges(String userId) async {
-    debugPrint('🏆 [BadgeService] Solicitando vitrina de logros para usuario: $userId');
-    try {
-      // 1. Intentar endpoint principal según guía del backend: /logros/:userId
-      final response = await _apiClient.get('/logros/$userId');
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        return _parseBadgesResponse(decoded);
-      }
-    } catch (e) {
-      debugPrint('⚠️ [BadgeService] Falló GET /logros/$userId: $e. Intentando ruta alterna...');
-      // 2. Intentar endpoint alterno especificado en CA-4.2C.2-1: /api/usuarios/me/badges
-      try {
-        final response = await _apiClient.get('/api/usuarios/me/badges');
-        if (response.statusCode == 200) {
-          final decoded = jsonDecode(response.body);
-          return _parseBadgesResponse(decoded);
-        }
-      } catch (e2) {
-        debugPrint('⚠️ [BadgeService] Falló ruta alterna de badges: $e2');
-      }
-    }
-
-    // 3. Fallback a caché local o catálogo oficial para modo offline y CP-VITRINA-01
-    return _getCachedOrMockBadges();
-  }
-
-  /// Procesa defensivamente la respuesta JSON de logros
-  Future<({int nivelActual, List<AchievementItem> logros})> _parseBadgesResponse(dynamic decoded) async {
-    int nivel = _sessionService.currentUser?.nivel ?? 1;
-    List<dynamic> listaRaw = [];
-
-    if (decoded is Map<String, dynamic>) {
-      if (decoded['nivel_actual'] != null) {
-        nivel = _parseInt(decoded['nivel_actual']);
-      } else if (decoded['data'] is Map && decoded['data']['nivel_actual'] != null) {
-        nivel = _parseInt(decoded['data']['nivel_actual']);
-      }
-
-      if (decoded['logros'] is List) {
-        listaRaw = decoded['logros'];
-      } else if (decoded['data'] is List) {
-        listaRaw = decoded['data'];
-      } else if (decoded['data'] is Map && decoded['data']['logros'] is List) {
-        listaRaw = decoded['data']['logros'];
-      }
-    } else if (decoded is List) {
-      listaRaw = decoded;
-    }
-
-    // Actualizar nivel en vivo en SessionService si cambió
-    if (_sessionService.currentUser != null && nivel > 0 && nivel != _sessionService.currentUser!.nivel) {
-      await _sessionService.updateRewardsAndXp(nivel: nivel);
-    }
-
-    final String? badgeDestacadoActual = _sessionService.badgeDestacado;
-    final int rachaReal = _sessionService.currentUser?.rachaDias ?? 0;
-
-    final logros = listaRaw.map((item) {
-      if (item is Map<String, dynamic>) {
-        var achievement = AchievementItem.fromJson(item);
-        if (badgeDestacadoActual != null &&
-            (achievement.key == badgeDestacadoActual || achievement.emoji == badgeDestacadoActual)) {
-          achievement = achievement.copyWith(destacado: true);
-        }
-        // Enriquecer progreso con datos de sesión backend si la API no envió progreso_actual
-        if (!achievement.desbloqueado &&
-            (achievement.key.contains('CONSTANCIA') || achievement.key.contains('RACHA')) &&
-            rachaReal > 0 &&
-            achievement.progresoActual == 0) {
-          final actual = rachaReal.clamp(0, achievement.progresoMeta);
-          achievement = achievement.copyWith(
-            progresoActual: actual,
-            progresoTexto: 'Racha $actual/${achievement.progresoMeta} dias',
+    final scope = _scope;
+    final current = _session.currentUser;
+    final enriched = await Future.wait(
+      members.map((member) async {
+        if (current != null && member.id == current.id) {
+          return member.copyWith(
+            xp: current.xp > 0 ? current.xp : member.xp,
+            nivel: current.nivel > 0 ? current.nivel : member.nivel,
+            badgeDestacado: current.badgeDestacado,
           );
         }
-        return achievement;
-      }
-      return AchievementItem.empty;
-    }).where((a) => a.key.isNotEmpty || a.nombre.isNotEmpty).toList();
-
-    // Guardar en caché local
-    await _cacheBadgesLocally(logros);
-
-    debugPrint('✅ [BadgeService] Se cargaron ${logros.length} logros exitosamente. Nivel: $nivel');
-    return (nivelActual: nivel, logros: logros.isNotEmpty ? logros : AchievementItem.officialCatalog);
+        if (member.badgeDestacado?.trim().isNotEmpty == true) return member;
+        return member.copyWith(
+          badgeDestacado: await _fetchMemberBadge(member.id, scope),
+        );
+      }),
+    );
+    return scope == _scope ? enriched : [];
   }
 
-  /// Reclama las monedas de una medalla desbloqueada (POST /logros/reclamar)
-  Future<ReclamarLogroResult> reclamarRecompensa(String logroId) async {
-    debugPrint('🎁 [BadgeService] Reclamando recompensa para logro ID: $logroId');
+  Future<String?> _fetchMemberBadge(String id, _BadgeSession scope) async {
+    if (id.isEmpty || scope.token == null || scope != _scope) return null;
     try {
-      final response = await _apiClient.post('/logros/reclamar', {
-        'logroId': logroId,
-      });
+      final response = await _api.get(
+        '/auth/perfil/${Uri.encodeComponent(id)}',
+        token: scope.token,
+        isRetry: true,
+      );
+      final profile = _dataObject(jsonDecode(utf8.decode(response.bodyBytes)));
+      final direct = _featuredValue(profile);
+      if (direct != null) return direct;
+      final avatar = profile?['avatar'];
+      final avatarData = avatar is String ? jsonDecode(avatar) : avatar;
+      if (avatarData is Map<String, dynamic>) {
+        final nested = _featuredValue(avatarData);
+        if (nested != null) return nested;
+      }
+    } catch (_) {}
+    if (scope != _scope) return null;
+    try {
+      final response = await _api.get(
+        '/logros/${Uri.encodeComponent(id)}',
+        token: scope.token,
+        isRetry: true,
+      );
+      final logros = _badgeList(jsonDecode(utf8.decode(response.bodyBytes)));
+      for (final item in logros) {
+        if (item is Map &&
+            (item['destacado'] == true ||
+                item['es_destacado'] == true ||
+                item['selected'] == true)) {
+          return _nonEmptyString(
+            item['codigo'] ?? item['key'] ?? item['id'] ?? item['titulo'],
+          );
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
-      final decoded = jsonDecode(response.body);
+  static String? _featuredValue(Map<String, dynamic>? json) => _nonEmptyString(
+    json?['badge_destacado'] ??
+        json?['badgeDestacado'] ??
+        json?['insignia_destacada'] ??
+        json?['badge'],
+  );
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        int monedasGanadas = 0;
-        int saldoMonedas = (_sessionService.currentUser?.monedas ?? 0);
+  Future<BadgeCatalog> fetchBadges(String userId) async {
+    final scope = _scope;
+    final reference = BadgeCatalog(
+      BadgeSource.local,
+      AchievementItem.officialCatalog,
+    );
+    if (userId.isEmpty || userId != scope.id || scope.token == null) {
+      return reference;
+    }
 
-        if (decoded is Map<String, dynamic>) {
-          if (decoded['data'] is Map<String, dynamic>) {
-            final data = decoded['data'] as Map<String, dynamic>;
-            monedasGanadas = _parseInt(data['monedas_ganadas']);
-            saldoMonedas = _parseInt(data['saldo_monedas']);
-          } else if (decoded['monedas_ganadas'] != null) {
-            monedasGanadas = _parseInt(decoded['monedas_ganadas']);
-            saldoMonedas = _parseInt(decoded['saldo_monedas']);
+    final cacheKey =
+        'cached_badges_v2_${base64Url.encode(utf8.encode(jsonEncode([scope.server, userId])))}';
+    final claimRevision = _claimRevision;
+    try {
+      final response = await _api.get(
+        '/logros/${Uri.encodeComponent(userId)}',
+        token: scope.token,
+        isRetry: true,
+      );
+      if (response.statusCode != 200) {
+        throw const FormatException('Estado HTTP inesperado');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final logros = _parseBadges(decoded);
+      final root = decoded is Map ? decoded : null;
+      final data = root?['data'];
+      final nivel = _nonNegativeInt(
+        root?['nivel_actual'] ?? (data is Map ? data['nivel_actual'] : null),
+      );
+
+      if (scope != _scope) return reference;
+      if (claimRevision == _claimRevision && !_claiming.contains(scope)) {
+        for (final badge in logros) {
+          if (badge.id case final id?) {
+            _uncertainClaims.remove(id);
+            if (badge.reclamado) _confirmedClaims.add(id);
           }
         }
-
-        // Actualizar el saldo global de monedas de la app en vivo
-        if (saldoMonedas > 0) {
-          await _sessionService.updateRewardsAndXp(monedas: saldoMonedas);
-        } else if (monedasGanadas > 0 && _sessionService.currentUser != null) {
-          final nuevoSaldo = _sessionService.currentUser!.monedas + monedasGanadas;
-          await _sessionService.updateRewardsAndXp(monedas: nuevoSaldo);
-          saldoMonedas = nuevoSaldo;
-        }
-
-        debugPrint('✅ [BadgeService] Recompensa reclamada con éxito: +$monedasGanadas monedas. Nuevo saldo: $saldoMonedas');
-        return ReclamarLogroResult(
-          exito: true,
-          monedasGanadas: monedasGanadas,
-          saldoMonedas: saldoMonedas,
-          mensaje: decoded['message']?.toString() ?? 'Monedas de logro otorgadas con éxito.',
-        );
-      } else {
-        final msg = decoded is Map ? (decoded['message']?.toString() ?? 'Error al reclamar') : 'Error al reclamar';
-        debugPrint('❌ [BadgeService] Error 400 al reclamar: $msg');
-        return ReclamarLogroResult(
-          exito: false,
-          mensaje: msg,
-        );
       }
-    } catch (e) {
-      debugPrint('⚠️ [BadgeService] Excepción al reclamar logro en red: $e');
-      // Modo defensivo offline o simulación:
-      return ReclamarLogroResult(
-        exito: false,
-        mensaje: 'No se pudo conectar al servidor para reclamar la medalla.',
-      );
-    }
-  }
-
-  /// Alterna o establece la insignia destacada para mostrar al lado del avatar
-  Future<void> alternarBadgeDestacado(AchievementItem logro) async {
-    final actual = _sessionService.badgeDestacado;
-    final String? newBadge = (actual == logro.key || actual == logro.emoji) ? null : logro.key;
-
-    if (newBadge == null) {
-      await _sessionService.setBadgeDestacado(null);
-      debugPrint('⭐ [BadgeService] Insignia destacada removida');
-    } else {
-      await _sessionService.setBadgeDestacado(newBadge);
-      debugPrint('⭐ [BadgeService] Nueva insignia destacada: ${logro.nombre} ($newBadge)');
-    }
-
-    // Sincronizar en segundo plano con la base de datos
-    _syncBadgeDestacadoToBackend(newBadge);
-  }
-
-  Future<void> _syncBadgeDestacadoToBackend(String? badgeKey) async {
-    final current = _sessionService.currentUser;
-    if (current == null) return;
-    try {
-      await _apiClient.patch('/auth/perfil', {'badge_destacado': badgeKey});
-    } catch (_) {
       try {
-        await _apiClient.put('/auth/perfil/${current.id}', {'badge_destacado': badgeKey});
-      } catch (_) {}
+        final prefs = await SharedPreferences.getInstance();
+        if (scope != _scope) return reference;
+        await prefs.setString(
+          cacheKey,
+          jsonEncode(logros.map((badge) => badge.toJson()).toList()),
+        );
+      } catch (error) {
+        debugPrint('No se pudo guardar la copia de medallas: $error');
+      }
+      if (nivel != null && nivel > 0 && nivel != _session.currentUser?.nivel) {
+        await _updateProfile(
+          scope,
+          (current) => current.copyWith(nivel: nivel),
+        );
+      }
+      if (scope != _scope) return reference;
+      return BadgeCatalog(BadgeSource.remote, logros, nivelActual: nivel);
+    } catch (error) {
+      debugPrint('No se pudo consultar la vitrina de medallas: $error');
+      if (scope != _scope) return reference;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (scope != _scope) return reference;
+        final cached = prefs.getString(cacheKey);
+        if (cached != null) {
+          return BadgeCatalog(
+            BadgeSource.cache,
+            _parseBadges(jsonDecode(cached)),
+          );
+        }
+      } catch (error) {
+        debugPrint('No se pudo leer la copia de medallas: $error');
+      }
+      return reference;
     }
   }
 
-  /// Helper para verificar si un payload de actividad trae badge desbloqueado
-  static AchievementItem? detectarBadgeDesbloqueado(Map<String, dynamic> responseData) {
-    bool unlocked = false;
-    dynamic badgeData;
-
-    if (responseData['badge_unlocked'] == true) {
-      unlocked = true;
-      badgeData = responseData['badge_data'] ?? responseData['badge'] ?? responseData['logro'];
-    } else if (responseData['data'] is Map<String, dynamic>) {
-      final inner = responseData['data'] as Map<String, dynamic>;
-      if (inner['badge_unlocked'] == true) {
-        unlocked = true;
-        badgeData = inner['badge_data'] ?? inner['badge'] ?? inner['logro'];
+  static List<dynamic> _badgeList(dynamic decoded) {
+    if (decoded is List) return decoded;
+    if (decoded is Map && decoded['ok'] != false && decoded['exito'] != false) {
+      if (decoded['logros'] case final List list) return list;
+      if (decoded['data'] case final List list) return list;
+      if (decoded['data'] case final Map data
+          when data['ok'] != false && data['exito'] != false) {
+        if (data['logros'] case final List list) return list;
       }
     }
+    throw const FormatException('Falta la lista de medallas');
+  }
 
-    if (unlocked) {
-      if (badgeData is Map<String, dynamic>) {
-        return AchievementItem.fromJson(badgeData);
-      }
-      return const AchievementItem(
-        key: 'NUEVO_LOGRO',
-        nombre: '¡Logro Desbloqueado!',
-        descripcion: '¡Completaste un hito ecológico en Habitik!',
-        emoji: '🏆',
-        desbloqueado: true,
+  static List<AchievementItem> _parseBadges(dynamic decoded) {
+    return _badgeList(decoded)
+        .map((item) {
+          if (item is! Map<String, dynamic> ||
+              _achievementIdentity(item) == null ||
+              _nonEmptyString(item['titulo'] ?? item['nombre']) == null ||
+              item['desbloqueado'] is! bool ||
+              item['reclamado'] is! bool) {
+            throw const FormatException(
+              'Medalla sin identidad, título o estado válido',
+            );
+          }
+          return AchievementItem.fromJson(item);
+        })
+        .toList(growable: false);
+  }
+
+  Future<ReclamarLogroResult> reclamarRecompensa(
+    String logroId, {
+    required String userId,
+  }) async {
+    final scope = _scope;
+    const sessionChanged = ReclamarLogroResult(
+      mensaje: 'La sesión cambió. Abre la vitrina de tu cuenta.',
+    );
+    if (userId.isEmpty || userId != scope.id || scope.token == null) {
+      return sessionChanged;
+    }
+    if (logroId.trim().isEmpty) {
+      return const ReclamarLogroResult(
+        mensaje: 'La medalla no tiene un identificador de reclamo.',
       );
+    }
+    if (_confirmedClaims.contains(logroId)) {
+      return const ReclamarLogroResult(
+        mensaje: 'Esta recompensa ya figura como reclamada.',
+      );
+    }
+    if (_uncertainClaims.contains(logroId)) {
+      return const ReclamarLogroResult(
+        incierto: true,
+        mensaje: 'Actualiza la vitrina para comprobar el estado del reclamo.',
+      );
+    }
+    if (!_claiming.add(scope)) {
+      return const ReclamarLogroResult(mensaje: 'Ya hay un reclamo en curso.');
+    }
+
+    ReclamarLogroResult uncertain(String message) {
+      if (scope != _scope) return sessionChanged;
+      _claimRevision++;
+      _uncertainClaims.add(logroId);
+      return ReclamarLogroResult(
+        incierto: true,
+        mensaje: '$message Actualiza la vitrina antes de volver a intentarlo.',
+      );
+    }
+
+    try {
+      final response = await _api.post(
+        '/logros/reclamar',
+        {'logroId': logroId},
+        token: scope.token,
+        allowAutoRetry: false,
+      );
+      if (scope != _scope) return sessionChanged;
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        return uncertain('El servidor no confirmó el reclamo.');
+      }
+
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final data = _dataObject(decoded);
+      final gained = _nonNegativeInt(data?['monedas_ganadas']);
+      final balance = _nonNegativeInt(data?['saldo_monedas']);
+      if (data?['exito'] != true ||
+          (decoded is Map &&
+              (decoded['ok'] == false || decoded['exito'] == false)) ||
+          gained == null ||
+          balance == null) {
+        return uncertain(
+          'La respuesta no confirmó las monedas y el saldo del reclamo.',
+        );
+      }
+
+      _claimRevision++;
+      _confirmedClaims.add(logroId);
+      await _updateProfile(
+        scope,
+        (current) => current.copyWith(monedas: balance),
+      );
+      if (scope != _scope) return sessionChanged;
+      return ReclamarLogroResult(
+        exito: true,
+        monedasGanadas: gained,
+        saldoMonedas: balance,
+        mensaje: 'Saldo confirmado por el servidor.',
+      );
+    } on NetworkTimeoutException {
+      return uncertain(
+        'Se agotó el tiempo de espera y el reclamo pudo haberse procesado.',
+      );
+    } on NetworkConnectionException catch (error) {
+      if (scope != _scope) return sessionChanged;
+      if (!error.isDefinitelyNotSent) {
+        return uncertain('La conexión se interrumpió durante el reclamo.');
+      }
+      return const ReclamarLogroResult(
+        mensaje: 'Sin conexión. El reclamo no se envió.',
+      );
+    } on ServerException catch (error) {
+      if (scope != _scope) return sessionChanged;
+      if ((error.statusCode ?? 500) >= 500 || error.statusCode == 409) {
+        return uncertain(
+          'El servidor no pudo confirmar el reclamo (${error.statusCode}).',
+        );
+      }
+      return ReclamarLogroResult(mensaje: error.message);
+    } on ForbiddenException catch (error) {
+      return ReclamarLogroResult(mensaje: error.message);
+    } on UnauthorizedException {
+      return sessionChanged;
+    } catch (_) {
+      return uncertain('No se pudo verificar el resultado del reclamo.');
+    } finally {
+      _claiming.remove(scope);
+    }
+  }
+
+  /// El guardado requiere que la respuesta devuelva la selección solicitada.
+  Future<bool> guardarDestacado(String userId, String? badgeKey) async {
+    final scope = _scope;
+    final token = scope.token;
+    if (userId.isEmpty ||
+        userId != scope.id ||
+        token == null ||
+        !_saving.add(scope)) {
+      return false;
+    }
+    try {
+      final headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+      final body = jsonEncode({'badge_destacado': badgeKey});
+      // Los métodos PATCH y PUT globales pueden repetir con otro token.
+      // Estas rutas legadas se prueban con las credenciales de la operación.
+      var response = await _profileClient
+          .patch(
+            Uri.parse('${scope.server}/auth/perfil'),
+            headers: headers,
+            body: body,
+          )
+          .timeout(const Duration(seconds: 15));
+      if (scope != _scope) return false;
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        response = await _profileClient
+            .put(
+              Uri.parse(
+                '${scope.server}/auth/perfil/${Uri.encodeComponent(userId)}',
+              ),
+              headers: headers,
+              body: body,
+            )
+            .timeout(const Duration(seconds: 15));
+      }
+      if (scope != _scope ||
+          response.statusCode < 200 ||
+          response.statusCode >= 300) {
+        return false;
+      }
+
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final data = _dataObject(decoded);
+      if (decoded is! Map ||
+          decoded['ok'] == false ||
+          decoded['exito'] == false ||
+          data?['ok'] == false ||
+          data?['exito'] == false ||
+          data?.containsKey('badge_destacado') != true ||
+          data?['badge_destacado'] != badgeKey) {
+        return false;
+      }
+
+      await _updateProfile(
+        scope,
+        (current) => current.copyWith(
+          badgeDestacado: badgeKey,
+          clearBadgeDestacado: badgeKey == null,
+        ),
+        clearLegacyBadge: true,
+      );
+      return scope == _scope;
+    } catch (_) {
+      return false;
+    } finally {
+      _saving.remove(scope);
+    }
+  }
+
+  Future<void> _updateProfile(
+    _BadgeSession scope,
+    UserProfile Function(UserProfile) update, {
+    bool clearLegacyBadge = false,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = _session.currentUser;
+    if (scope != _scope || current == null) return;
+    final updated = update(current);
+    // Publicar sin cruzar una espera que pueda activar otra cuenta.
+    final writes = [
+      prefs.setString('user_profile', jsonEncode(updated.toJson())),
+      if (clearLegacyBadge) prefs.remove('badge_destacado_${scope.id}'),
+    ];
+    _session.currentUserNotifier.value = updated;
+    try {
+      await Future.wait(writes);
+    } catch (error) {
+      debugPrint(
+        'No se pudo guardar el perfil actualizado en el dispositivo: $error',
+      );
+    }
+  }
+
+  static AchievementItem? detectarBadgeDesbloqueado(
+    Map<String, dynamic> responseData,
+  ) {
+    final event = responseData['badge_unlocked'] == true
+        ? responseData
+        : _dataObject(responseData);
+    if (event?['badge_unlocked'] != true) return null;
+    final badge = event?['badge_data'] ?? event?['badge'] ?? event?['logro'];
+    if (badge is! Map<String, dynamic> ||
+        _achievementIdentity(badge) == null ||
+        _nonEmptyString(badge['titulo'] ?? badge['nombre']) == null ||
+        badge['desbloqueado'] == false) {
+      return null;
+    }
+    return AchievementItem.fromJson(badge).copyWith(desbloqueado: true);
+  }
+
+  static Map<String, dynamic>? _dataObject(dynamic decoded) {
+    if (decoded is! Map<String, dynamic>) return null;
+    if (decoded['data'] case final Map<String, dynamic> data) return data;
+    return decoded;
+  }
+
+  static String? _achievementIdentity(Map<String, dynamic> json) =>
+      _nonEmptyString(json['codigo'] ?? json['key']) ??
+      _nonEmptyString(json['id']) ??
+      (json['id'] is int ? json['id'].toString() : null);
+
+  static String? _nonEmptyString(dynamic value) {
+    if (value is String && value.trim().isNotEmpty && value != 'null') {
+      return value;
     }
     return null;
   }
 
-  Future<void> _cacheBadgesLocally(List<AchievementItem> list) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final userId = _sessionService.currentUser?.id ?? 'guest';
-      final jsonList = list.map((a) => a.toJson()).toList();
-      await prefs.setString('cached_badges_$userId', jsonEncode(jsonList));
-    } catch (_) {}
-  }
-
-  Future<({int nivelActual, List<AchievementItem> logros})> _getCachedOrMockBadges() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final userId = _sessionService.currentUser?.id ?? 'guest';
-      final cached = prefs.getString('cached_badges_$userId');
-      if (cached != null) {
-        final List<dynamic> decoded = jsonDecode(cached);
-        final list = decoded.map((e) => AchievementItem.fromJson(e as Map<String, dynamic>)).toList();
-        if (list.isNotEmpty) {
-          final String? destacado = _sessionService.badgeDestacado;
-          final updatedList = list.map((item) {
-            return item.copyWith(destacado: item.key == destacado || item.emoji == destacado);
-          }).toList();
-          return (nivelActual: _sessionService.currentUser?.nivel ?? 1, logros: updatedList);
-        }
-      }
-    } catch (_) {}
-
-    final String? destacado = _sessionService.badgeDestacado;
-    final int rachaReal = _sessionService.currentUser?.rachaDias ?? 0;
-    final catalog = AchievementItem.officialCatalog.map((item) {
-      var it = item.copyWith(destacado: item.key == destacado || item.emoji == destacado);
-      if (!it.desbloqueado && (it.key.contains('CONSTANCIA') || it.key.contains('RACHA')) && rachaReal > 0) {
-        final actual = rachaReal.clamp(0, it.progresoMeta);
-        it = it.copyWith(
-          progresoActual: actual,
-          progresoTexto: 'Racha $actual/${it.progresoMeta} dias',
-        );
-      }
-      return it;
-    }).toList();
-
-    return (nivelActual: _sessionService.currentUser?.nivel ?? 1, logros: catalog);
-  }
-
-  static int _parseInt(dynamic value) {
-    if (value is num) return value.toInt();
-    return int.tryParse('$value') ?? 0;
+  static int? _nonNegativeInt(dynamic value) {
+    final number = switch (value) {
+      int n => n,
+      String s => int.tryParse(s),
+      _ => null,
+    };
+    return number != null && number >= 0 ? number : null;
   }
 }
